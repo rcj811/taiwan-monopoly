@@ -11,7 +11,7 @@ import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, M
 import * as MKT from './market.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
 import { initCloud } from './cloud.js';
-import { sfx, unlock, setMusic, setSfx, audioPrefs } from './audio.js';
+import { sfx, unlock, setMusic, setSfx, audioPrefs, setMusicVolume, setSfxVolume, setTrack, setMood, previewTrack, currentTrack, TRACKS } from './audio.js';
 import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
 document.addEventListener('pointerdown', () => unlock(), { capture: true });
@@ -154,6 +154,7 @@ function defaultName() {
   return n;
 }
 function showHome() {
+  setMood('home');
   if (!G.cloud || !G.cloud.user) { leaveRoom(); if (G.cloud) showLogin(); return; }
   leaveRoom();
   G.mode = null; G.state = null; G.shown = null;
@@ -170,7 +171,7 @@ function showHome() {
     <button class="primary" id="local">本機遊戲（同一台輪流玩／對電腦）</button>
     <div class="row"><button id="create">建立房間</button><button id="join">加入房間</button></div>
     ${last ? `<button class="ghost" id="rejoin" style="visibility:hidden">回到上次的房間 ${esc(last.code)}</button>` : ''}
-    <button class="ghost" id="fb">💬 留言評分・告訴我們哪裡可以改進</button>
+    <div class="row"><button class="ghost" id="haudio">🎵 音樂與音效</button><button class="ghost" id="fb">💬 留言評分・建議</button></div>
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
     <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。被動收入最先超過自己每月支出（擺脫老鼠賽跑）的人獲勝！</div>
@@ -181,6 +182,7 @@ function showHome() {
   on('join', () => { if (nm()) showJoin(''); });
   on('resume', () => { const s = store.get('localSave', null); if (s) startLocal(s); });
   on('fb', () => openFeedback());
+  on('haudio', () => openAudio());
   on('logout', async () => { if (!confirm('確定要登出嗎？')) return; await G.cloud.signOut(); try { sessionStorage.removeItem('tm_login_rec'); } catch { /* 無法存取 */ } G.transport = null; showLogin(); });
   on('admin', () => { location.hash = '#admin'; });
   G.cloud.adminUid().then(a => { const b = document.getElementById('admin'); if (b && a && a === u.uid) b.style.display = ''; }).catch(() => {});
@@ -612,15 +614,15 @@ function holdings(s, me) {
     return { st, lots: sh / LOT, val, cost, pnl: val - cost, pct: cost ? (val - cost) / cost * 100 : 0 };
   }).sort((a, b) => b.val - a.val);
 }
-const pnlHTML = (v, pct) => `<b class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'}${wan(Math.abs(v))}${pct != null ? `（${v >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%）` : ''}</b>`;
+const pnlHTML = (v, pct) => `<b class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '賺' : '賠'} ${fmt(Math.abs(v))}${pct != null ? `（${v >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%）` : ''}</b>`;
 // 右上角的「我的股票」小框
 function myStocksHTML(s, me) {
   s = latest(s); const h = holdings(s, me);
   const tv = h.reduce((t, x) => t + x.val, 0), tc = h.reduce((t, x) => t + x.cost, 0), tp = tv - tc;
   const pend = G.pendingTrade ? '<span class="small pend">⏳ 下單中…</span>' : '';
-  if (!h.length) return `<div class="mystk" data-tab2="stock"><div class="mh">📈 我的股票 ${pend}</div><div class="small">還沒有股票，點這裡看股市</div></div>`;
-  return `<div class="mystk"><div class="mh" data-tab2="stock">📈 我的股票 <span class="small">市值 ${wan(tv)}</span> ${pnlHTML(tp, tc ? tp / tc * 100 : 0)} ${pend}</div>
-    <div class="ml">${h.map(x => `<div class="mr" data-mystk="${x.st.id}"><span class="mn">${esc(x.st.name)}</span><span class="small">${x.lots} 張・成本 ${(x.cost / (x.lots * LOT)).toFixed(1)}</span>${pnlHTML(x.pnl, x.pct)}</div>`).join('')}</div></div>`;
+  if (!h.length) return pend ? `<div class="mystk"><div class="mh">📈 我的股票 ${pend}</div></div>` : '';   // 沒有庫存就不顯示
+  return `<div class="mystk"><div class="mh" data-tab2="stock">📈 我的庫存 <span class="mt">合計 ${pnlHTML(tp, tc ? tp / tc * 100 : 0)}</span> ${pend}</div>
+    <div class="ml">${h.map(x => `<div class="mr" data-mystk="${x.st.id}"><span class="mn">${esc(x.st.name)}</span><span class="small">${x.lots} 張</span>${pnlHTML(x.pnl, x.pct)}</div>`).join('')}</div></div>`;
 }
 function mySummaryHTML(s, me) {
   const b = balanceSheet(s, me); const gi = goalInfo(s, me);
@@ -634,7 +636,16 @@ function peekHTML(s, i) {
     <div class="inner" style="overflow:auto">${reportHTML(s, i, true)}</div></div></div>`;
 }
 
+// 依局勢自動換背景音樂：自己現金是負的或每月現金流是負的 → 緊張；有人目標達成 80% 以上 → 戰鬥；其他 → 溫暖
+function musicMood(s) {
+  if (!s || s.phase === 'over' || s.phase === 'role') return 'calm';
+  const me = viewIdx(); const p = s.players[me];
+  if (p && !p.out && (p.cash < 0 || cashflow(s, me) < 0)) return 'tense';
+  if (s.players.some((q, i) => !q.out && goalInfo(s, i).pct >= 80)) return 'battle';
+  return 'calm';
+}
 function renderGame(dimmed = false) {
+  if (G.shown) setMood(musicMood(G.shown));
   if (G.shown && scene.setGoalText) scene.setGoalText(goalTitle(G.shown.settings));
   // 即時股市：畫面上的股價、股票市值都用現在的價格
   if (G.shown && G.shown.settings.liveMarket) { G.shown.stocks = MKT.pricesAt(Date.now()); G.lastTick = MKT.marketTime(Date.now()).j; }
@@ -1102,8 +1113,7 @@ function menuHTML() {
   return `<div class="modal" id="menubg"><div class="gcard"><div class="head" style="background:var(--ink)"><span>選單</span><button class="xbtn" id="mclose2" aria-label="關閉">✕</button></div><div class="inner stack">
     <button id="mlow">${scene.lowPower ? '✅' : '⬜'} 省電模式（關閉陰影、降低畫質）</button>
     <button id="mtips">${G.tips ? '✅' : '⬜'} 教學提示</button>
-    <button id="mmusic">${audioPrefs().music ? '✅' : '⬜'} 背景音樂</button>
-    <button id="msfx">${audioPrefs().sfx ? '✅' : '⬜'} 音效</button>
+    <button id="maudio">🎵 音樂與音效（音量、選曲）</button>
     ${G.mode === 'online-game' ? `<div class="small">房號 ${esc(G.room.code)}${G.room.isHost ? '・你是房主，離開時遊戲會暫停，回來後可以繼續' : ''}</div>` : '<div class="small">本機遊戲會自動存檔。</div>'}
     <div class="small">版本 ${esc(VERSION)}</div>
     <button class="primary" id="mquit">離開遊戲</button><button id="mclose">繼續玩</button>
@@ -1173,8 +1183,7 @@ function bindGame(s, me) {
   on('mclose', () => { G.menu = false; renderGame(); });
   on('mclose2', () => { G.menu = false; renderGame(); });
   on('mlow', () => { scene.setLowPower(!scene.lowPower); store.set('lowPower', scene.lowPower); renderGame(); });
-  on('mmusic', () => { setMusic(!audioPrefs().music); renderGame(); });
-  on('msfx', () => { setSfx(!audioPrefs().sfx); renderGame(); });
+  on('maudio', () => { G.menu = false; renderGame(); openAudio(); });
   on('mtips', () => { G.tips = !G.tips; store.set('tips', G.tips); renderGame(); });
   on('mquit', () => { G.menu = false; if (G.mode === 'local') showHome(); else { if (G.room) store.del('lastRoom'); showHome(); } });
   on('fbwin', () => openFeedback());
@@ -1341,3 +1350,36 @@ setInterval(() => {
   if (document.activeElement && document.activeElement.id === 'sq') return;
   renderGame();
 }, 2000);
+
+// ======================= 音樂與音效設定 =======================
+function openAudio() {
+  const old = document.getElementById('audiobox'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'audiobox'; el.className = 'modal fbmodal';
+  const draw = () => {
+    const a = audioPrefs(); const playing = currentTrack();
+    el.innerHTML = `<div class="gcard"><div class="head" style="background:var(--ink)"><span>🎵 音樂與音效</span><button class="xbtn" id="ax" aria-label="關閉">✕</button></div><div class="inner stack">
+      <div class="arow"><button class="tog ${a.music ? 'on' : ''}" id="amusic">${a.music ? '🔊' : '🔇'} 背景音樂</button>
+        <input type="range" min="0" max="100" step="5" value="${a.musicVol}" id="amvol" aria-label="背景音樂音量"><b class="num" id="amvt">${a.musicVol}</b></div>
+      <div class="arow"><button class="tog ${a.sfx ? 'on' : ''}" id="asfx">${a.sfx ? '🔊' : '🔇'} 音效</button>
+        <input type="range" min="0" max="100" step="5" value="${a.sfxVol}" id="asvol" aria-label="音效音量"><b class="num" id="asvt">${a.sfxVol}</b></div>
+      <label>選曲</label>
+      <div class="tracks">
+        <button class="trk ${a.track === 'auto' ? 'on' : ''}" data-trk="auto"><span class="ti">🎬</span><b>自動依情境</b><span class="small">首頁輕快、平常溫暖、有人快贏了換戰鬥、快破產換緊張</span></button>
+        ${Object.entries(TRACKS).map(([id, t]) => `<button class="trk ${a.track === id ? 'on' : ''}" data-trk="${id}"><span class="ti">${t.icon}</span><b>${t.name}${playing === id && a.music ? ' <span class="playing">♪ 播放中</span>' : ''}</b><span class="small">${t.desc}</span></button>`).join('')}
+      </div>
+      <div class="small">設定會記在這台裝置上。點曲目可以直接試聽。</div>
+      <button class="primary" id="aok">完成</button>
+    </div></div>`;
+    const $ = id => el.querySelector('#' + id);
+    $('ax').onclick = $('aok').onclick = () => el.remove();
+    $('amusic').onclick = () => { unlock(); setMusic(!audioPrefs().music); draw(); };
+    $('asfx').onclick = () => { unlock(); setSfx(!audioPrefs().sfx); draw(); if (audioPrefs().sfx) sfx.coin(); };
+    $('amvol').oninput = e => { unlock(); setMusicVolume(e.target.value); $('amvt').textContent = e.target.value; };
+    $('amvol').onchange = () => draw();
+    $('asvol').oninput = e => { setSfxVolume(e.target.value); $('asvt').textContent = e.target.value; };
+    $('asvol').onchange = () => { unlock(); sfx.coin(); draw(); };
+    el.querySelectorAll('[data-trk]').forEach(b => b.onclick = () => { unlock(); const id = b.dataset.trk; setTrack(id); if (id !== 'auto') previewTrack(id); setTimeout(draw, 250); });
+  };
+  el.onclick = e => { if (e.target === el) el.remove(); };
+  document.body.appendChild(el); draw();
+}
