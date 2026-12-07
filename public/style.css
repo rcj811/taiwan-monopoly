@@ -208,7 +208,7 @@ body.fxshake #stage,body.fxshake #ui{animation:fxshake .6s}
 @media(prefers-reduced-motion:reduce){.fxemote,.chip.mood-happy,.chip.mood-sad{animation:none}}
 .version{position:fixed;left:8px;bottom:max(4px,env(safe-area-inset-bottom));font-size:11px;color:rgba(246,239,220,.75);background:rgba(20,12,8,.45);padding:2px 8px;border-radius:8px;z-index:5;pointer-events:none}
 @media(min-width:900px){.version{left:auto;right:8px}}
-.updbar{position:fixed;left:50%;top:max(8px,env(safe-area-inset-top));transform:translateX(-50%);z-index:50;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--green);color:#fff;font-weight:700;padding:8px 12px;border-radius:14px;box-shadow:var(--shadow);max-width:94vw}
+.updbar{position:fixed;left:50%;top:calc(max(0px,env(safe-area-inset-top)) + 36px);transform:translateX(-50%);z-index:50;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--green);color:#fff;font-weight:700;padding:8px 12px;border-radius:14px;box-shadow:var(--shadow);max-width:94vw}
 .updbar button{min-height:36px;padding:4px 12px}.updbar .ghost{color:#e6f5ec}
 .verwarn{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:var(--red);color:#fff;font-weight:700;padding:6px 12px;border-radius:10px;z-index:8;font-size:14px}
 
