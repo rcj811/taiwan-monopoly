@@ -1,0 +1,39 @@
+name: 測試、建置、部署
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 規則測試與模擬對局
+        run: npm test
+      - name: 建置
+        run: npm run build
+      - name: 上傳建置結果
+        uses: actions/upload-artifact@v4
+        with:
+          name: taiwan-monopoly-web
+          path: dist
+      - name: 部署到 Firebase（網頁 + 資料庫規則）
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        if: ${{ env.SA != '' }}
+        run: |
+          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx --yes firebase-tools@13 deploy --only hosting,database --project taiwan-monopoly-7ddd6 --non-interactive
+      - name: 尚未設定部署金鑰
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        if: ${{ env.SA == '' }}
+        run: echo "::warning::還沒設定 FIREBASE_SERVICE_ACCOUNT，這次只建置不部署。"
