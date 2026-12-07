@@ -596,7 +596,7 @@ function renderGame(dimmed = false) {
       }
       else if (s.phase === 'roll') acts = `<button class="primary" data-a="roll2">🎲 擲骰子</button>${countdownHTML(ROLL_SECONDS)}`;
       else if (s.phase === 'action') {
-        if (G.hold || G.sheet || G.popup != null || G.menu) { msg += '<span class="small">　操作完按「結束回合」</span>'; acts = '<button class="primary" data-a="end">結束回合</button>'; }
+        if (blockingUI()) { msg += '<span class="small">　操作完按「結束回合」</span>'; acts = '<button class="primary" data-a="end">結束回合</button>'; }
         else { msg = '即將換下一位…'; acts = '<button data-a="hold">等等，我還要操作</button>'; scheduleAutoEnd(s); }
       }
       else if ((s.phase === 'decide' || s.phase === 'card') && G.modalHidden) acts = '<button class="primary" data-a="reopen">回到卡片</button>';
@@ -993,11 +993,15 @@ function watchHTML(s) {
     `<div class="small" style="text-align:center;margin-top:10px">等待 ${esc(p.name)} 決定…</div>${countdownHTML(DECIDE_SECONDS)}<div style="text-align:center"><button class="ghost mini" data-a="hide">先看看棋盤</button></div>`);
 }
 
+// 看股市、紀錄、報表、聊天時遊戲照常進行（股票隨時都能買賣）；
+// 只有開著銀行、城市（抵押、賣房等只能在自己回合做的事）或按了「等等」才停下來等你
+const PASSIVE_SHEETS = new Set(['stock', 'log', 'report', 'chat']);
+function blockingUI() { return G.hold || (G.sheet && !PASSIVE_SHEETS.has(G.sheet)) || G.popup != null || G.menu; }
 function scheduleAutoEnd(s) {
   clearTimeout(G.autoEnd);
   G.autoEnd = setTimeout(() => {
     const cur = G.shown;
-    if (!cur || cur !== s || !canAct() || cur.phase !== 'action' || G.hold || G.sheet || G.popup != null || G.menu) return;
+    if (!cur || cur !== s || !canAct() || cur.phase !== 'action' || blockingUI()) return;
     if (cur.players[cur.cur].cash < 0) return;
     scene.showHighlight(null); scene.hideDice(); submit({ type: 'endTurn' });
   }, AUTO_END_MS);
@@ -1216,7 +1220,7 @@ async function showAdmin(tab = 'overview') {
   let body = `<div class="seg atabs">${tabs.map(([k, l]) => `<button data-at="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
   if (tab === 'overview') {
     body += `<div class="astats">${stat(users.length, '登入過的玩家')}${stat(played, '實際玩過的玩家')}${stat(active7, '最近 7 天有來')}${stat(new7, '最近 7 天新玩家')}${stat(games.length, '總共開了幾局')}${stat(finished, '玩到結束的局數')}${stat(g7, '最近 7 天的局數')}${stat(fbs.length ? avg.toFixed(1) + ' ★' : '—', `平均評分（${fbs.length} 則）`)}</div>
-      <div class="card"><h3>最近 14 天每天開了幾局</h3><div class="bars">${perDay.map((n, k) => `<div class="bar"><span class="v">${n || ''}</span><i style="height:${Math.round(n / maxDay * 100)}%"></i><span class="d">${new Date(days[k]).getMonth() + 1}/${new Date(days[k]).getDate()}</span></div>`).join('')}</div></div>
+      <div class="card"><h3>最近 14 天每天開了幾局</h3><div class="bars">${perDay.map((n, k) => `<div class="abar"><span class="v">${n || ''}</span><i style="height:${Math.round(n / maxDay * 100)}%"></i><span class="d">${new Date(days[k]).getMonth() + 1}/${new Date(days[k]).getDate()}</span></div>`).join('')}</div></div>
       <div class="card"><h3>評分分布</h3>${dist.map(([n, c]) => `<div class="dist"><span>${n} ★</span><i style="width:${fbs.length ? c / fbs.length * 100 : 0}%"></i><span>${c}</span></div>`).join('')}</div>
       <div class="card"><h3>最新留言</h3>${fbs.slice(0, 5).map(fbItem).join('') || '<p class="small">還沒有人留言。</p>'}</div>`;
   }
