@@ -62,12 +62,36 @@ function boardTexture() {
   for (let k = 0; k < 9000; k++) { g.fillStyle = `rgba(120,90,40,${Math.random() * 0.05})`; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
   // 中央
   g.fillStyle = '#e9dcbc'; g.fillRect(cell, cell, S - 2 * cell, S - 2 * cell);
+  g.strokeStyle = '#b89a5e'; g.lineWidth = 6; g.strokeRect(cell + 18, cell + 18, S - 2 * cell - 36, S - 2 * cell - 36);
+  g.lineWidth = 2; g.strokeRect(cell + 30, cell + 30, S - 2 * cell - 60, S - 2 * cell - 60);
+  // 台灣地圖
+  const TW = [[121.51, 25.29], [121.9, 25.12], [122.0, 24.95], [121.83, 24.55], [121.62, 24.0], [121.49, 23.5], [121.3, 22.9], [121.0, 22.5], [120.86, 21.92], [120.72, 22.0], [120.62, 22.3], [120.3, 22.55], [120.15, 22.9], [120.05, 23.15], [120.1, 23.5], [120.2, 23.8], [120.43, 24.25], [120.7, 24.6], [120.95, 24.85], [121.15, 25.05]];
+  const MAPH = cell * 4.4, MAPW = MAPH * (2.2 / 3.6) * 0.95;
+  const mx = lon => S / 2 + ((lon - 121.0) / 2.2) * MAPW, my = lat => S / 2 - ((lat - 23.6) / 3.6) * MAPH;
+  g.save();
+  g.shadowColor = 'rgba(60,40,10,.25)'; g.shadowBlur = 30;
+  g.beginPath(); TW.forEach(([a, b], k) => (k ? g.lineTo(mx(a), my(b)) : g.moveTo(mx(a), my(b)))); g.closePath();
+  const grd = g.createLinearGradient(0, my(25.3), 0, my(21.9)); grd.addColorStop(0, '#9cc59a'); grd.addColorStop(1, '#6fa676');
+  g.fillStyle = grd; g.fill(); g.shadowBlur = 0;
+  g.strokeStyle = '#3f6e48'; g.lineWidth = 5; g.stroke();
+  // 中央山脈
+  g.strokeStyle = 'rgba(70,90,60,.45)'; g.lineWidth = 10; g.beginPath(); g.moveTo(mx(121.5), my(24.7)); g.quadraticCurveTo(mx(121.0), my(23.6), mx(120.85), my(22.3)); g.stroke();
+  const CITY_XY = { 基隆: [121.74, 25.13], 台北: [121.56, 25.04], 新北: [121.45, 24.95], 桃園: [121.25, 24.95], 新竹: [120.97, 24.8], 苗栗: [120.82, 24.56], 台中: [120.68, 24.14], 彰化: [120.54, 24.02], 雲林: [120.43, 23.7], 嘉義: [120.45, 23.46], 台南: [120.21, 23.0], 高雄: [120.31, 22.63], 屏東: [120.52, 22.67], 台東: [121.14, 22.76], 花蓮: [121.6, 23.98], 宜蘭: [121.75, 24.7] };
+  g.font = `700 ${cell * 0.12}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.textBaseline = 'middle';
+  for (const t of BOARD) {
+    if (t.type !== 'city') continue; const [a, b] = CITY_XY[t.name];
+    g.fillStyle = REGIONS[t.region].color; g.beginPath(); g.arc(mx(a), my(b), 13, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();
+    g.fillStyle = '#2a2018'; g.textAlign = a > 121.0 ? 'left' : 'right'; g.fillText(t.name, mx(a) + (a > 121.0 ? 20 : -20), my(b));
+  }
+  g.restore();
   g.save(); g.translate(S / 2, S / 2); g.rotate(-Math.PI / 4);
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#b23a2b'; g.font = `900 ${cell * 0.95}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
-  g.fillText('台灣大富翁', 0, -cell * 0.55);
-  g.fillStyle = '#2d4a3e'; g.font = `700 ${cell * 0.42}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
-  g.fillText('現金流 × 買地收租', 0, cell * 0.35);
+  g.lineWidth = 18; g.strokeStyle = 'rgba(243,234,212,.92)'; g.lineJoin = 'round';
+  g.font = `900 ${cell * 0.8}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
+  g.strokeText('台灣大富翁', 0, -cell * 0.1); g.fillStyle = '#b23a2b'; g.fillText('台灣大富翁', 0, -cell * 0.1);
+  g.font = `700 ${cell * 0.3}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.lineWidth = 12;
+  g.strokeText('現金流 × 買地收租', 0, cell * 0.6); g.fillStyle = '#2d4a3e'; g.fillText('現金流 × 買地收租', 0, cell * 0.6);
   g.restore();
   // 卡片放置區
   const slot = (x, y, label, color) => {
@@ -77,8 +101,10 @@ function boardTexture() {
     g.setLineDash([]); g.fillStyle = color; g.font = `700 ${cell * 0.2}px "Noto Sans TC",sans-serif`; g.textAlign = 'center';
     g.fillText(label, 0, cell * 1.0); g.restore();
   };
-  slot(S * 0.32, S * 0.68, '機會', '#3f8f5c');
-  slot(S * 0.68, S * 0.32, '市場消息', '#7b55b0');
+  slot(S * 0.25, S * 0.75, '機會', '#3f8f5c');
+  slot(S * 0.75, S * 0.25, '市場消息', '#7b55b0');
+  slot(S * 0.25, S * 0.25, '命運', '#b07d1f');
+  slot(S * 0.75, S * 0.75, '消費誘惑', '#c9603f');
 
   BOARD.forEach((t, i) => {
     const [c, r] = cellOf(i);
@@ -121,6 +147,25 @@ function pipTexture(n) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+function cardBack(label, color, symbol) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 360;
+  const g = cv.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, 256, 360);
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 8; g.strokeRect(14, 14, 228, 332);
+  g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 2;
+  for (let k = -360; k < 360; k += 22) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 360, 360); g.stroke(); }
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 120px "Noto Sans TC",sans-serif'; g.fillText(symbol, 128, 150);
+  g.font = '900 46px "Noto Sans TC","Microsoft JhengHei",sans-serif'; g.fillText(label, 128, 270);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function makeDeck(label, color, symbol) {
+  const back = new THREE.MeshStandardMaterial({ map: cardBack(label, color, symbol), roughness: 0.6 });
+  const edge = new THREE.MeshStandardMaterial({ color: '#f5f1e6', roughness: 0.8 });
+  const m = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.85, 0.16, CELL * 1.2), [edge, edge, back, edge, edge, edge]);
+  m.castShadow = true; m.receiveShadow = true; m.userData.back = back; return m;
+}
+
 // ---------- 模型 ----------
 const plastic = color => new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.05 });
 
@@ -132,6 +177,38 @@ function pawn(color) {
   const grp = new THREE.Group(); grp.add(body, head);
   grp.traverse(o => { o.castShadow = true; o.receiveShadow = true; });
   return grp;
+}
+
+const SKIN = '#f1c7a5';
+const OUTFIT = { eng: '#3d6fb6', nurse: '#f4f4f4', teacher: '#5a8f5c', sales: '#2f3540', manager: '#c8452f', driver: '#7b7f86', doctor: '#fbfbfb', civil: '#27406b', delivery: '#2e9d6a', chef: '#f7f5ef' };
+export function figurine(prof, color) {
+  const g = new THREE.Group();
+  const add = (geo, col, x, y, z, opt = {}) => { const m = new THREE.Mesh(geo, plastic(col)); m.position.set(x, y, z); if (opt.rx) m.rotation.x = opt.rx; if (opt.rz) m.rotation.z = opt.rz; if (opt.ry) m.rotation.y = opt.ry; m.castShadow = true; g.add(m); return m; };
+  add(new THREE.CylinderGeometry(0.25, 0.27, 0.07, 28), color, 0, 0.035, 0);              // 底座（玩家顏色）
+  add(new THREE.TorusGeometry(0.25, 0.025, 8, 28), '#ffffff', 0, 0.07, 0, { rx: Math.PI / 2 });
+  if (!prof) { const p = pawn(color); p.position.y = 0.07; g.add(p); return g; }
+  const body = OUTFIT[prof] || '#888';
+  add(new THREE.CapsuleGeometry(0.13, 0.22, 6, 16), body, 0, 0.3, 0);                      // 身體
+  add(new THREE.CapsuleGeometry(0.04, 0.16, 4, 8), body, -0.16, 0.33, 0, { rz: 0.25 });     // 手
+  add(new THREE.CapsuleGeometry(0.04, 0.16, 4, 8), body, 0.16, 0.33, 0, { rz: -0.25 });
+  add(new THREE.SphereGeometry(0.13, 20, 16), SKIN, 0, 0.6, 0);                             // 頭
+  add(new THREE.SphereGeometry(0.018, 8, 8), '#222', -0.045, 0.62, 0.115);
+  add(new THREE.SphereGeometry(0.018, 8, 8), '#222', 0.045, 0.62, 0.115);
+  add(new THREE.TorusGeometry(0.035, 0.008, 6, 12, Math.PI), '#b5524a', 0, 0.57, 0.12, { rx: Math.PI });
+  const hair = col => add(new THREE.SphereGeometry(0.135, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2.2), col, 0, 0.62, -0.005);
+  switch (prof) {
+    case 'eng': add(new THREE.SphereGeometry(0.145, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), '#f2c230', 0, 0.64, 0); add(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 20), '#f2c230', 0, 0.65, 0.02); add(new THREE.BoxGeometry(0.2, 0.13, 0.02), '#333', 0.02, 0.33, 0.15, { rx: -0.3 }); break;
+    case 'nurse': hair('#3b2a20'); add(new THREE.BoxGeometry(0.18, 0.07, 0.12), '#ffffff', 0, 0.73, 0); add(new THREE.BoxGeometry(0.06, 0.02, 0.005), '#d33', 0, 0.735, 0.062); add(new THREE.BoxGeometry(0.02, 0.06, 0.005), '#d33', 0, 0.735, 0.062); break;
+    case 'teacher': hair('#5a3d2b'); add(new THREE.TorusGeometry(0.035, 0.008, 6, 14), '#222', -0.05, 0.62, 0.125); add(new THREE.TorusGeometry(0.035, 0.008, 6, 14), '#222', 0.05, 0.62, 0.125); add(new THREE.BoxGeometry(0.16, 0.2, 0.05), '#b33a3a', 0.2, 0.27, 0.05, { rz: -0.2 }); break;
+    case 'sales': hair('#1e1a18'); add(new THREE.BoxGeometry(0.04, 0.16, 0.01), '#d33a2f', 0, 0.36, 0.135); add(new THREE.BoxGeometry(0.2, 0.15, 0.06), '#6b4423', 0.24, 0.16, 0, { rz: 0 }); break;
+    case 'manager': hair('#2b1d14'); add(new THREE.BoxGeometry(0.2, 0.25, 0.02), '#f0a43a', 0, 0.28, 0.13); add(new THREE.BoxGeometry(0.06, 0.03, 0.005), '#fff', 0.05, 0.4, 0.142); break;
+    case 'driver': add(new THREE.CylinderGeometry(0.14, 0.14, 0.07, 20), '#2c3e50', 0, 0.71, 0); add(new THREE.BoxGeometry(0.17, 0.015, 0.1), '#2c3e50', 0, 0.68, 0.11); add(new THREE.TorusGeometry(0.1, 0.02, 8, 20), '#222', 0, 0.33, 0.17); add(new THREE.BoxGeometry(0.16, 0.06, 0.06), '#f5c518', 0, 0.8, 0); break;
+    case 'doctor': hair('#3a2a1f'); add(new THREE.TorusGeometry(0.1, 0.012, 6, 20, Math.PI * 1.3), '#333', 0, 0.44, 0.06, { rx: 1.2 }); add(new THREE.CylinderGeometry(0.03, 0.03, 0.01, 12), '#ccc', 0, 0.35, 0.14, { rx: Math.PI / 2 }); add(new THREE.CylinderGeometry(0.04, 0.04, 0.01, 16), '#ddd', 0.06, 0.7, 0.1, { rx: 1.3 }); break;
+    case 'civil': hair('#111'); add(new THREE.BoxGeometry(0.04, 0.15, 0.01), '#2f6fb0', 0, 0.36, 0.135); add(new THREE.BoxGeometry(0.06, 0.08, 0.01), '#fff', 0.07, 0.3, 0.135); break;
+    case 'delivery': add(new THREE.SphereGeometry(0.15, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), '#2e9d6a', 0, 0.63, 0); add(new THREE.BoxGeometry(0.26, 0.26, 0.2), '#e0457b', 0, 0.38, -0.2); break;
+    case 'chef': add(new THREE.CylinderGeometry(0.12, 0.11, 0.16, 18), '#ffffff', 0, 0.78, 0); add(new THREE.SphereGeometry(0.15, 18, 12), '#ffffff', 0, 0.88, 0); add(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 14), '#888', 0.22, 0.3, 0.05, { rx: Math.PI / 2 }); add(new THREE.BoxGeometry(0.02, 0.14, 0.02), '#6b4423', 0.22, 0.38, 0.05); break;
+  }
+  return g;
 }
 
 function house(hotel) {
@@ -179,7 +256,6 @@ export class Scene3D {
 
     const sc = this.scene = new THREE.Scene();
     sc.background = new THREE.Color('#2a1d14');
-    sc.fog = new THREE.Fog('#2a1d14', 28, 60);
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
     this.camera.position.set(0, 15.5, 12.5);
 
@@ -190,7 +266,8 @@ export class Scene3D {
     Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 40 });
     sun.shadow.bias = -0.0008;
     sc.add(sun);
-    const lamp = new THREE.PointLight('#ffcf8a', 30, 30, 2); lamp.position.set(-6, 7, -5); sc.add(lamp);
+    const lamp = new THREE.PointLight('#ffcf8a', 40, 32, 2); lamp.position.set(-7, 8, -5); sc.add(lamp);
+    const spot = new THREE.SpotLight('#fff1d6', 60, 40, 0.75, 0.6, 1.5); spot.position.set(0, 16, 2); spot.target.position.set(0, 0, 0); sc.add(spot, spot.target);
 
     // 桌面
     const table = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.7 }));
@@ -200,12 +277,15 @@ export class Scene3D {
     const top = new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 });
     const board = new THREE.Mesh(new THREE.BoxGeometry(N * CELL, BOARD_H, N * CELL), [side, side, top, side, side, side]);
     board.position.y = BOARD_H / 2; board.receiveShadow = true; board.castShadow = true; sc.add(board);
-    // 中央兩疊卡片
-    const deck = (x, z, color) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.9, 0.18, CELL * 1.3), [plastic('#f5f1e6'), plastic('#f5f1e6'), plastic(color), plastic('#f5f1e6'), plastic('#f5f1e6'), plastic('#f5f1e6')]);
-      m.position.set(x, TOP + 0.09, z); m.rotation.y = Math.PI / 4; m.castShadow = true; sc.add(m); return m;
+    // 中央四疊卡片
+    const D = HALF * 0.5;
+    const deck = (x, z, label, color, sym) => { const m = makeDeck(label, color, sym); m.position.set(x, TOP + 0.08, z); m.rotation.y = Math.PI / 4; sc.add(m); return m; };
+    this.decks = {
+      deal: deck(-D, D, '機會', '#3f8f5c', '?'), market: deck(D, -D, '市場', '#7b55b0', '!'),
+      fate: deck(-D, -D, '命運', '#b07d1f', '★'), doodad: deck(D, D, '消費', '#c9603f', '$'),
     };
-    this.decks = { deal: deck(-HALF * 0.36, HALF * 0.36, '#3f8f5c'), market: deck(HALF * 0.36, -HALF * 0.36, '#7b55b0') };
+    this.decks.big = this.decks.deal; this.decks.small = this.decks.deal;
+    this.addProps(sc);
 
     // 地標
     BOARD.forEach((t, i) => {
@@ -263,6 +343,52 @@ export class Scene3D {
     requestAnimationFrame(loop);
   }
 
+  addProps(sc) {
+    const P = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; sc.add(m); return m; };
+    const ceramic = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.25 });
+    // 咖啡杯
+    P(new THREE.CylinderGeometry(0.55, 0.45, 1.0, 32, 1, true), ceramic('#f3efe6'), -8.2, 0.5, 4.6).material.side = THREE.DoubleSide;
+    P(new THREE.CircleGeometry(0.45, 32), ceramic('#f3efe6'), -8.2, 0.01, 4.6).rotation.x = -Math.PI / 2;
+    const coffee = P(new THREE.CircleGeometry(0.5, 32), new THREE.MeshStandardMaterial({ color: '#4a2a17', roughness: 0.15 }), -8.2, 0.85, 4.6); coffee.rotation.x = -Math.PI / 2;
+    const handle = P(new THREE.TorusGeometry(0.28, 0.07, 10, 20), ceramic('#f3efe6'), -7.6, 0.52, 4.6); handle.rotation.y = Math.PI / 2;
+    P(new THREE.CylinderGeometry(0.95, 0.95, 0.06, 36), ceramic('#e8e1d3'), -8.2, 0.03, 4.6);
+    // 一疊疊鈔票（千元藍、百元紅、五百元棕）
+    const bill = (c, x, z, n, rot) => { for (let k = 0; k < n; k++) { const b = P(new THREE.BoxGeometry(1.6, 0.025, 0.75), new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }), x + Math.sin(k) * 0.04, 0.013 + k * 0.026, z + Math.cos(k * 1.7) * 0.03); b.rotation.y = rot + Math.sin(k * 2.1) * 0.04; } };
+    bill('#6f8fb8', 7.6, 4.6, 12, 0.3); bill('#c96a5f', 8.3, 3.1, 8, -0.2); bill('#a5835c', 6.8, 5.9, 6, 0.9);
+    // 硬幣
+    const gold = new THREE.MeshStandardMaterial({ color: '#d8b04c', metalness: 0.75, roughness: 0.3 });
+    const silver = new THREE.MeshStandardMaterial({ color: '#c9c9c9', metalness: 0.8, roughness: 0.3 });
+    const coins = (x, z, n, mat) => { for (let k = 0; k < n; k++) P(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 24), mat, x + Math.sin(k * 1.3) * 0.02, 0.025 + k * 0.05, z); };
+    coins(6.2, 2.6, 7, gold); coins(6.7, 2.2, 4, silver); coins(5.9, 1.9, 3, gold);
+    // 盆栽
+    P(new THREE.CylinderGeometry(0.75, 0.55, 1.1, 24), new THREE.MeshStandardMaterial({ color: '#b5653c', roughness: 0.8 }), -8.4, 0.55, -5.2);
+    P(new THREE.CylinderGeometry(0.7, 0.7, 0.05, 24), new THREE.MeshStandardMaterial({ color: '#4a3020' }), -8.4, 1.08, -5.2);
+    const leaf = new THREE.MeshStandardMaterial({ color: '#3f8a4a', roughness: 0.6 });
+    for (let k = 0; k < 9; k++) { const l = P(new THREE.SphereGeometry(0.42, 12, 10), leaf, -8.4 + Math.cos(k * 0.7) * 0.45, 1.5 + (k % 3) * 0.35, -5.2 + Math.sin(k * 0.7) * 0.45); l.scale.set(0.6, 1.2, 0.35); l.rotation.set(Math.sin(k) * 0.6, k * 0.7, Math.cos(k) * 0.5); }
+    // 筆記本與筆
+    const nb = P(new THREE.BoxGeometry(2.0, 0.12, 2.6), new THREE.MeshStandardMaterial({ color: '#2d4a3e', roughness: 0.7 }), 8.2, 0.06, -4.8); nb.rotation.y = -0.35;
+    const pg = P(new THREE.BoxGeometry(1.85, 0.02, 2.45), new THREE.MeshStandardMaterial({ color: '#f6efdc' }), 8.2, 0.13, -4.8); pg.rotation.y = -0.35;
+    const pen = P(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 10), new THREE.MeshStandardMaterial({ color: '#c8372d', roughness: 0.3 }), 8.4, 0.2, -4.6); pen.rotation.z = Math.PI / 2; pen.rotation.y = 0.7;
+    // 背景：暖色漸層
+    const cv = document.createElement('canvas'); cv.width = 16; cv.height = 512; const g = cv.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#120a06'); gr.addColorStop(0.55, '#3a2416'); gr.addColorStop(1, '#5a3a22');
+    g.fillStyle = gr; g.fillRect(0, 0, 16, 512);
+    const bg = new THREE.CanvasTexture(cv); bg.colorSpace = THREE.SRGBColorSpace; sc.background = bg;
+    sc.fog = new THREE.Fog('#2a1a10', 26, 55);
+  }
+
+  // 抽卡：卡片從牌堆飛起、翻面
+  async drawCard(deckName) {
+    const deck = this.decks[deckName]; if (!deck) return;
+    const card = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.85, 0.02, CELL * 1.2), [deck.material[0], deck.material[0], deck.userData.back, new THREE.MeshStandardMaterial({ color: '#fffaf0' }), deck.material[0], deck.material[0]]);
+    card.position.copy(deck.position); card.position.y += 0.1; card.rotation.y = deck.rotation.y; card.castShadow = true;
+    this.scene.add(card);
+    const from = card.position.clone(); const to = new THREE.Vector3(from.x * 0.3, 3.2, from.z * 0.3 + 2.5);
+    await this.tween(0.7, t => { const e = t * t * (3 - 2 * t); card.position.lerpVectors(from, to, e); card.position.y += Math.sin(t * Math.PI) * 0.8; card.rotation.z = e * Math.PI; card.rotation.x = -e * 0.9; });
+    await this.tween(0.25, t => { card.scale.setScalar(1 - t); });
+    this.scene.remove(card);
+  }
+
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     this.renderer.setSize(w, h); this.camera.aspect = w / h;
@@ -295,16 +421,23 @@ export class Scene3D {
 
   tokenSpot(pi, tile, count) {
     const base = cellCenter(tile).add(inward(tile).multiplyScalar(0.15));
-    const offs = [[-0.22, -0.18], [0.22, -0.18], [-0.22, 0.18], [0.22, 0.18], [0, -0.3], [0, 0.3]];
+    const offs = [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.22], [0.24, 0.22], [0, -0.05], [0, 0.4]];
     const o = count > 1 ? offs[pi % 6] : [0, 0];
     return base.add(new THREE.Vector3(o[0], 0, o[1]));
   }
 
   // 依照遊戲狀態同步棋子、城市擁有者、房子（不含動畫）
   sync(s, skipTokens = new Set()) {
-    while (this.tokens.length < s.players.length) {
-      const t = pawn(s.players[this.tokens.length].color); this.scene.add(t); this.tokens.push(t);
-    }
+    // 人數或職業改變就重建棋子（修正首頁示範棋子殘留）
+    while (this.tokens.length > s.players.length) this.scene.remove(this.tokens.pop());
+    s.players.forEach((p, i) => {
+      const key = `${p.prof || '-'}|${p.color}`;
+      if (!this.tokens[i] || this.tokens[i].userData.key !== key) {
+        const old = this.tokens[i]; const t = figurine(p.prof, p.color); t.userData.key = key;
+        if (old) { t.position.copy(old.position); this.scene.remove(old); }
+        this.scene.add(t); this.tokens[i] = t;
+      }
+    });
     s.players.forEach((p, i) => {
       const tk = this.tokens[i];
       tk.visible = !p.out;
@@ -323,9 +456,9 @@ export class Scene3D {
       flag.position.copy(center).add(inw.clone().multiplyScalar(0.47)); flag.position.y += 0.02; flag.castShadow = true;
       grp.add(flag);
       const across = new THREE.Vector3(-inw.z, 0, inw.x);
-      if (c.level >= 4) { const h = house(true); h.position.copy(center).add(inw.clone().multiplyScalar(-0.42)); h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h); }
+      if (c.level >= 5) { const h = house(true); h.position.copy(center).add(inw.clone().multiplyScalar(-0.42)); h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h); }
       else for (let k = 0; k < c.level; k++) {
-        const h = house(false); h.position.copy(center).add(inw.clone().multiplyScalar(-0.42)).add(across.clone().multiplyScalar((k - 1) * 0.3));
+        const h = house(false); h.position.copy(center).add(inw.clone().multiplyScalar(-0.42)).add(across.clone().multiplyScalar((k - 1.5) * 0.24));
         h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h);
       }
       this.scene.add(grp); this.cityObjs[i] = { key, group: grp };
@@ -341,41 +474,55 @@ export class Scene3D {
     const c = cellCenter(tile); this.highlight.position.set(c.x, TOP + 0.005, c.z); this.highlight.visible = true; this.dirty = true;
   }
 
-  async rollDice(values) {
+  async rollDice(values, onBounce) {
     const ds = this.dice;
     ds.forEach(d => { d.visible = false; });
     const rot = { 1: [0, 0], 6: [Math.PI, 0], 2: [-Math.PI / 2, 0], 5: [Math.PI / 2, 0], 3: [0, Math.PI / 2], 4: [0, -Math.PI / 2] };
+    const dur = this.lowPower ? 1.0 : 1.4;
     await Promise.all(values.map((v, k) => {
       const d = ds[k]; d.visible = true;
-      const endX = (k - (values.length - 1) / 2) * 0.75, endZ = 0.9;
-      const start = new THREE.Vector3(-3 + k * 0.4, 2.2, 3.5);
+      const endX = (k - (values.length - 1) / 2) * 0.8 + (Math.random() - 0.5) * 0.3, endZ = 0.6 + (Math.random() - 0.5) * 0.4;
+      const start = new THREE.Vector3(endX + (Math.random() - 0.5) * 1.5, 9 + k * 0.6, endZ - 1.5);
       const end = new THREE.Vector3(endX, TOP + 0.25, endZ);
       const [rx, rz] = rot[v];
       const fin = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, 0, rz, 'XYZ'));
       fin.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2));
-      const spin = new THREE.Vector3(Math.random() * 14 + 8, Math.random() * 10, Math.random() * 14 + 8);
+      const spin = new THREE.Vector3(Math.random() * 16 + 10, Math.random() * 10, Math.random() * 16 + 10);
       const q0 = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6));
-      return this.tween(this.lowPower ? 0.6 : 1.0, t => {
-        const e = 1 - Math.pow(1 - t, 3);
-        d.position.lerpVectors(start, end, e);
-        d.position.y = end.y + Math.abs(Math.sin(t * Math.PI * 2.5)) * (1 - t) * 1.6 + (1 - e) * 1.0;
-        if (t < 0.75) d.quaternion.copy(q0).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(spin.x * t, spin.y * t, spin.z * t)));
-        else d.quaternion.slerp(fin, (t - 0.75) / 0.25);
+      // 從天而降：自由落體 + 三次彈跳（高度遞減）
+      const bounces = [[0, 0.42, 1], [0.42, 0.66, 0.35], [0.66, 0.82, 0.12], [0.82, 0.92, 0.04]];
+      let lastSeg = -1;
+      return this.tween(dur, t => {
+        const xz = 1 - Math.pow(1 - Math.min(1, t / 0.92), 2);
+        d.position.x = start.x + (end.x - start.x) * xz; d.position.z = start.z + (end.z - start.z) * xz;
+        let y = end.y;
+        for (let si = 0; si < bounces.length; si++) {
+          const [a0, a1, h] = bounces[si];
+          if (t >= a0 && t < a1) {
+            const u = (t - a0) / (a1 - a0);
+            y = si === 0 ? end.y + (start.y - end.y) * (1 - u * u) : end.y + h * 3 * 4 * u * (1 - u);
+            if (si !== lastSeg) { if (si > 0 && k === 0 && onBounce) onBounce(si); lastSeg = si; }
+          }
+        }
+        d.position.y = y;
+        if (t < 0.8) d.quaternion.copy(q0).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(spin.x * t, spin.y * t, spin.z * t)));
+        else d.quaternion.slerp(fin, Math.min(1, (t - 0.8) / 0.15));
       });
     }));
   }
   hideDice() { this.dice.forEach(d => { d.visible = false; }); this.dirty = true; }
 
-  async moveToken(pi, from, steps, total) {
+  async moveToken(pi, from, steps, total, onStep) {
     const tk = this.tokens[pi];
     let pos = from;
     for (let k = 0; k < steps; k++) {
       const a = tk.position.clone();
       pos = (pos + 1) % BOARD.length;
       const b = this.tokenSpot(pi, pos, total);
-      await this.tween(this.lowPower ? 0.12 : 0.2, t => {
+      await this.tween(this.lowPower ? 0.14 : 0.22, t => {
         tk.position.lerpVectors(a, b, t); tk.position.y = TOP + Math.sin(t * Math.PI) * 0.35;
       });
+      if (onStep) onStep();
     }
     tk.position.y = TOP;
   }

@@ -8,6 +8,21 @@ import { aiAction, dealHint } from './ai.js';
 import { assetSaleValue, citySaleValue, maxRaise } from './engine.js';
 import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, MAX_LEVEL } from './data.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
+import { sfx, unlock, setMusic, setSfx, audioPrefs } from './audio.js';
+import { PROFESSIONS, FATES } from './data.js';
+document.addEventListener('pointerdown', () => unlock(), { capture: true });
+document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, { capture: true });
+const PROF_ICON = { eng: '👷', nurse: '👩‍⚕️', teacher: '👨‍🏫', sales: '💼', manager: '🏪', driver: '🚕', doctor: '🩺', civil: '🏛️', delivery: '🛵', chef: '👨‍🍳' };
+const DECK = {
+  fate: { name: '命運', color: '#b07d1f' }, market: { name: '市場消息', color: '#7b55b0' }, doodad: { name: '消費誘惑', color: '#c9603f' },
+  deal: { name: '機會', color: '#3f8f5c' }, role: { name: '職業', color: '#2d4a3e' },
+};
+function cardIcon(kind, card) {
+  if (kind === 'fate') return { cash: card.amount > 0 ? '💰' : '💸', salaryMonths: '🧧', raise: '📈', expense: card.amount > 0 ? '🛒' : '🍱', perProperty: '🏠', scam: '⚠️', skip: '⏸️', moveTo: '🚄', allExpense: '⛽', allCash: '🎁' }[card.kind] || '🎴';
+  if (kind === 'market') return { offer: '🤝', cityOffer: '🏗️', stockMove: card.pct > 0 ? '📈' : '📉', typhoon: '🌀', boom: '🏖️', rate: '🏦', repair: '🔧' }[card.kind] || '📰';
+  if (kind === 'doodad') return '🛍️';
+  return '🃏';
+}
 
 const $ui = document.getElementById('ui');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -283,6 +298,7 @@ function startOnlineGame() {
   }
   present(r.state, true).then(() => afterIdle());
 }
+const CARD_SECONDS = 10, DECIDE_SECONDS = 30, AUTO_END_MS = 2200;
 const isHostLike = () => G.mode === 'local' || (G.mode === 'online-game' && G.room && G.room.isHost);
 
 function doApply(seat, action) {
@@ -317,22 +333,31 @@ async function present(s, instant) {
     const anims = s.fx.filter(e => e.t === 'roll' || e.t === 'move');
     if (anims.length) { G.modalHidden = true; renderGame(true); }
     for (const e of anims) {
-      if (e.t === 'roll') { scene.focusOn(e.from); await scene.rollDice(e.dice); await sleep(250); }
+      if (e.t === 'roll') { scene.focusOn(e.from); sfx.diceShake(); await scene.rollDice(e.dice, k => sfx.diceHit(1 / k)); sfx.diceHit(0.3); await sleep(250); }
       else {
-        if (e.jump) { const c = s.fx.find(x => x.t === 'card' && x.deck === 'fate'); if (c) { toast('🎴 ' + c.text); await sleep(900); } }
         scene.sync(G.shown, new Set([e.p]));
-        await scene.moveToken(e.p, e.from, e.steps, s.players.length);
+        await scene.moveToken(e.p, e.from, e.steps, s.players.length, () => sfx.step());
         scene.showHighlight(e.to);
       }
     }
+    const cardFx = s.fx.find(e => e.t === 'card');
+    if (cardFx) { sfx.card(); await scene.drawCard(cardFx.deck === 'big' || cardFx.deck === 'small' ? 'deal' : cardFx.deck); }
+    if (s.fx.some(e => e.t === 'role')) sfx.role();
+    if (s.fx.some(e => e.t === 'buy')) sfx.buy();
+    if (s.fx.some(e => e.t === 'build')) sfx.build();
+    if (s.fx.some(e => e.t === 'bankrupt')) sfx.bankrupt();
+    if (s.fx.some(e => e.t === 'win')) sfx.win(); else if (s.fx.some(e => e.t === 'free')) sfx.good();
+    const myDelta = s.fx.filter(e => e.t === 'cash').reduce((t, e) => t + e.d, 0);
+    if (!s.fx.some(e => e.t === 'buy' || e.t === 'build')) { if (myDelta > 0) sfx.coin(); else if (myDelta < 0) sfx.pay(); }
+    if (G.shown && G.shown.cur !== s.cur && G.mySeats.has(s.cur) && !s.players[s.cur].ai) sfx.turn();
   }
-  G.shown = s; G.modalHidden = false;
+  if (!G.shown || G.shown.seq !== s.seq) G.phaseSince = Date.now();
+  G.shown = s; G.modalHidden = false; G.hold = false;
   scene.sync(s);
   if (!instant) {
     const sums = {};
     for (const e of s.fx) if (e.t === 'cash' && e.d) sums[e.p] = (sums[e.p] || 0) + e.d;
     for (const [p, d] of Object.entries(sums)) toast(`${s.players[p].name} ${d > 0 ? '+' : '−'}${fmt(Math.abs(d)).replace('-', '')}`);
-    for (const e of s.fx) if (e.t === 'card' && (e.deck === 'fate' || e.deck === 'market') && !s.fx.some(x => x.jump)) toast((e.deck === 'fate' ? '🎴 ' : '📰 ') + e.text);
     if (s.fx.some(e => e.t === 'free')) toast('🎉 財務自由！');
   }
   renderGame();
@@ -347,18 +372,30 @@ function afterIdle() {
   let auto = !!p.ai;
   // 真人玩家離線：立刻由電腦（普通）代打，重新連線後自動交還
   if (!auto && G.mode === 'online-game' && p.uid && !G.room.isOnline(p.uid)) auto = true;
-  if (!auto) return;
+  if (!auto) {
+    // 真人沒反應：卡片 10 秒自動關閉，做決定 30 秒後由電腦幫忙決定
+    const limit = s.phase === 'card' ? CARD_SECONDS * 1000 : s.phase === 'decide' ? DECIDE_SECONDS * 1000 : 0;
+    if (!limit) return;
+    const left = limit - (Date.now() - (G.phaseSince || Date.now()));
+    G.aiTimer = setTimeout(() => {
+      G.aiTimer = null;
+      if (G.state !== s || G.busy) return;
+      const a = aiAction({ ...s, players: s.players.map((q, i) => i === s.cur ? { ...q, ai: 'normal' } : q) }, s.cur);
+      if (a) doApply(s.cur, a);
+    }, Math.max(0, left));
+    return;
+  }
   const optional = s.phase === 'action' && s.turnActs > 0;
   G.aiTimer = setTimeout(() => {
     G.aiTimer = null;
     if (G.state !== s || G.busy) return;
     const a = aiAction(p.ai ? s : { ...s, players: s.players.map((q, i) => i === s.cur ? { ...q, ai: 'normal' } : q) }, s.cur) || { type: s.phase === 'roll' ? 'roll' : s.phase === 'action' ? 'endTurn' : 'pass' };
     if (!doApply(s.cur, a)) doApply(s.cur, s.phase === 'decide' ? fallback(s) : { type: 'endTurn' });
-  }, s.phase === 'decide' ? 1100 : optional ? 350 : 650);
+  }, s.phase === 'card' ? 3500 : s.phase === 'decide' ? 1300 : s.phase === 'role' ? 900 : optional ? 350 : 650);
 }
 function fallback(s) {
   const k = s.pending && s.pending.kind;
-  return k === 'buyCity' ? { type: 'pass' } : k === 'dealSize' ? { type: 'dealSize', size: 'small' } : k === 'deal' ? { type: 'deal', accept: false } :
+  return k === 'build' ? { type: 'buildHere', accept: false } : k === 'buyCity' ? { type: 'pass' } : k === 'dealSize' ? { type: 'dealSize', size: 'small' } : k === 'deal' ? { type: 'deal', accept: false } :
     k === 'doodad' ? { type: 'doodad', mode: 'installment' } : k === 'charity' ? { type: 'charity', accept: false } : { type: 'offer', accept: false };
 }
 
@@ -367,9 +404,20 @@ const canAct = () => { const s = G.shown; return s && G.state && s.seq === G.sta
 const canOptional = () => canAct() && (G.shown.phase === 'roll' || G.shown.phase === 'action');
 function viewIdx() {
   const s = G.shown;
-  if (G.view != null) return G.view;
-  if (G.mySeats.has(s.cur)) return s.cur;
+  // 本機多人輪流玩：顯示目前輪到的真人；否則固定顯示自己
+  if (G.mySeats.has(s.cur) && !s.players[s.cur].ai) { G.lastMe = s.cur; return s.cur; }
+  if (G.lastMe != null && G.mySeats.has(G.lastMe)) return G.lastMe;
   const mine = [...G.mySeats]; return mine.length ? mine[0] : s.cur;
+}
+function mySummaryHTML(s, me) {
+  const b = balanceSheet(s, me); const pct = Math.min(100, Math.round(b.passive / Math.max(1, b.expenseTotal) * 100));
+  return `<div class="mysum" data-tab2="report"><div><span class="small">現金</span><b class="num">${fmt(b.cash)}</b></div><div><span class="small">淨資產</span><b class="num">${wan(b.net)}</b></div>
+    <div><span class="small">每月現金流</span><b class="num ${b.cashflow < 0 ? 'neg' : ''}">${fmt(b.cashflow)}</b></div><div style="flex:2"><span class="small">被動收入 ${pct}%</span><div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
+}
+function peekHTML(s, i) {
+  const p = s.players[i];
+  return `<div class="modal" id="peekbg"><div class="gcard" style="width:min(460px,100%);max-height:86vh;display:flex;flex-direction:column"><div class="head" style="background:${p.color}">${esc(p.name)} 的財務報表</div>
+    <div class="inner" style="overflow:auto">${reportHTML(s, i, true)}</div><div class="inner" style="padding-top:0"><button id="peekclose" style="width:100%">關閉</button></div></div></div>`;
 }
 
 function renderGame(dimmed = false) {
@@ -382,29 +430,40 @@ function renderGame(dimmed = false) {
   if (s.phase === 'over') msg = `🏆 ${esc(s.players[s.winner].name)} 獲勝！`;
   else if (mine && !cur.ai) {
     msg = `輪到${G.mySeats.size > 1 ? ' ' + esc(cur.name) : '你'}了！`;
-    if (canAct() && cur.cash < 0 && s.phase !== 'decide') { msg = `你欠款 ${fmt(-cur.cash)}，請先處理`; acts = '<button class="primary" data-a="reopen">處理欠款</button>'; }
+    if (canAct() && cur.cash < 0 && (s.phase === 'roll' || s.phase === 'action')) { msg = `你欠款 ${fmt(-cur.cash)}，請先處理`; acts = '<button class="primary" data-a="reopen">處理欠款</button>'; }
     else if (canAct()) {
-      if (s.phase === 'roll') acts = `<button class="primary" data-a="roll2">🎲 擲骰子</button>${cur.charity > 0 ? `<button class="green" data-a="roll3">擲三顆（剩 ${cur.charity} 次）</button>` : ''}`;
-      else if (s.phase === 'action') acts = '<button class="primary" data-a="end">結束回合</button>';
-      else if (s.phase === 'decide' && G.modalHidden) acts = '<button class="primary" data-a="reopen">做決定</button>';
+      if (s.phase === 'role') { msg = `輪到${G.mySeats.size > 1 ? ' ' + esc(cur.name) + ' ' : '你'}抽職業！`; acts = '<button class="primary" data-a="role">🎭 抽職業</button>'; }
+      else if (s.phase === 'roll') acts = `<button class="primary" data-a="roll2">🎲 擲骰子</button>${cur.charity > 0 ? `<button class="green" data-a="roll3">擲三顆（剩 ${cur.charity} 次）</button>` : ''}`;
+      else if (s.phase === 'action') {
+        if (G.hold || G.sheet || G.popup != null || G.menu) { msg += '<span class="small">　操作完按「結束回合」</span>'; acts = '<button class="primary" data-a="end">結束回合</button>'; }
+        else { msg = '即將換下一位…'; acts = '<button data-a="hold">等等，我還要操作</button>'; scheduleAutoEnd(s); }
+      }
+      else if ((s.phase === 'decide' || s.phase === 'card') && G.modalHidden) acts = '<button class="primary" data-a="reopen">回到卡片</button>';
     }
-  } else msg = `等待 ${esc(cur.name)}${cur.ai ? '（電腦）' : ''}…`;
+  } else msg = s.phase === 'role' ? `等待 ${esc(cur.name)} 抽職業…` : `等待 ${esc(cur.name)}${cur.ai ? '（電腦）' : ''}…`;
   if (G.waiting) acts = '<span class="small">送出中…</span>';
+  else if (G.busy && mine && !cur.ai) acts = '<span class="small">🎲 擲骰中…</span>';
   const timeMode = s.settings.winMode === 'time' && s.phase !== 'over';
-  const tabs = [['report', '📒 財務報表'], ['stock', '📈 股市'], ['bank', '🏦 銀行'], ['city', '🏠 城市'], ['log', '📜 紀錄']];
+  const tabs = [['stock', '📈 股市'], ['bank', '🏦 銀行'], ['city', '🏠 城市'], ['report', '📒 完整報表'], ['log', '📜 紀錄']];
   if (G.mode === 'online-game') tabs.push(['chat', '💬 聊天']);
 
   $ui.innerHTML = `
     <div class="players">${s.players.map((p, i) => chipHTML(s, p, i)).join('')}</div>
     <div class="topright">${timeMode ? '<span class="timer num" id="timer"></span>' : ''}<button id="menu">⚙️ 選單</button></div>
+    <aside class="mypanel"><header><span class="dot" style="background:${s.players[me].color}"></span><h3>${esc(s.players[me].name)} 的財務報表</h3></header><div class="body" id="mybody">${reportHTML(s, me)}</div></aside>
+    <aside class="logpanel"><header><h3>📜 遊戲紀錄</h3></header><div class="body">${s.log.slice().reverse().map(l => `<div><span class="dot" style="background:${l.p != null ? s.players[l.p].color : '#999'}"></span><span>${esc(l.t)}</span></div>`).join('')}</div></aside>
+    ${mySummaryHTML(s, me)}
     ${G.sheet ? sheetHTML(s, me) : ''}
+    ${G.peek != null ? peekHTML(s, G.peek) : ''}
     <div class="dock">
       <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${G.sheet === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="turnbar"><div class="msg"><div>${msg}</div><div class="small">${last ? esc(last.t) : ''}</div></div><div class="acts">${acts}</div></div>
+      <div class="turnbar"><div class="msg"><div>${msg}</div><div class="small lastlog">${last ? esc(last.t) : ''}</div></div><div class="acts">${acts}</div></div>
     </div>
+    <div class="feed">${s.log.slice(-5).map(l => `<div><span class="dot" style="background:${l.p != null ? s.players[l.p].color : '#999'}"></span>${esc(l.t)}</div>`).join('')}</div>
     <div class="toasts" id="toasts"></div>
-    ${!dimmed && s.phase === 'decide' && canAct() && !G.modalHidden ? decisionHTML(s) : ''}
-    ${!dimmed && s.phase !== 'decide' && canAct() && cur.cash < 0 && !G.modalHidden ? debtHTML(s) : ''}
+    ${!dimmed && s.phase === 'decide' && !G.modalHidden && !G.busy ? (canAct() ? decisionHTML(s) : watchHTML(s)) : ''}
+    ${!dimmed && s.phase === 'card' && !G.modalHidden && !G.busy ? cardHTML(s) : ''}
+    ${!dimmed && (s.phase === 'roll' || s.phase === 'action') && canAct() && cur.cash < 0 && !G.modalHidden ? debtHTML(s) : ''}
     ${G.popup != null ? cityPopupHTML(s, G.popup) : ''}
     ${s.phase === 'over' && !G.busy ? winnerHTML(s) : ''}
     ${G.menu ? menuHTML() : ''}`;
@@ -418,7 +477,7 @@ function chipHTML(s, p, i) {
   const offline = G.mode === 'online-game' && p.uid && G.room && !G.room.isOnline(p.uid);
   return `<div class="chip ${i === s.cur ? 'cur' : ''} ${p.out ? 'out' : ''}" data-chip="${i}">
     <div class="nm"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${G.mySeats.has(i) && G.mode === 'online-game' ? '<span class="tag">你</span>' : ''}${p.ai ? `<span class="tag">電腦</span>` : ''}${offline ? '<span class="tag" style="background:#b23a2b">離線代打</span>' : ''}${p.free ? '<span class="tag" style="background:var(--green)">自由</span>' : ''}${p.skip ? '<span class="tag" style="background:#777">失業</span>' : ''}</div>
-    <div class="job">${esc(p.profName)}・淨資產 <span class="num">${wan(netWorth(s, i))}</span></div>
+    <div class="job">${p.prof ? (PROF_ICON[p.prof] || '') + ' ' : ''}${esc(p.profName)}・淨資產 <span class="num">${wan(netWorth(s, i))}</span></div>
     <div class="cash num">${fmt(p.cash)}</div>
     <div class="bar" title="被動收入 / 總支出"><i style="width:${pct}%"></i></div>
     <div class="job num">被動收入 ${pct}%（${wan(pas)}／${wan(exp)}）</div>
@@ -428,7 +487,7 @@ function chipHTML(s, p, i) {
 function sheetHTML(s, me) {
   const titles = { report: '財務報表', stock: '股市', bank: '銀行', city: '城市', log: '遊戲紀錄', chat: '聊天' };
   const p = s.players[me];
-  const who = ['report', 'bank', 'city'].includes(G.sheet) ? `<select id="who" style="width:auto;min-height:36px">${s.players.map((q, i) => `<option value="${i}" ${i === me ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}</select>` : '';
+  const who = '';
   let body = '';
   if (G.sheet === 'report') body = reportHTML(s, me);
   if (G.sheet === 'stock') body = stockHTML(s);
@@ -441,9 +500,9 @@ function sheetHTML(s, me) {
 }
 
 const row = (a, b, cls = '') => `<tr class="${cls}"><td>${a}</td><td class="num">${b}</td></tr>`;
-function reportHTML(s, me) {
+function reportHTML(s, me, readOnly = false) {
   const b = balanceSheet(s, me); const p = s.players[me];
-  const mine = G.mySeats.has(me) && canOptional() && s.cur === me;
+  const mine = !readOnly && G.mySeats.has(me) && canOptional() && s.cur === me;
   const pct = Math.min(100, Math.round(b.passive / Math.max(1, b.expenseTotal) * 100));
   return `
     <div class="row" style="align-items:flex-start">
@@ -462,8 +521,8 @@ function reportHTML(s, me) {
     </table>
     <table class="ledger"><caption>資產（會帶來收入或可以變現）</caption>
       ${row('現金', fmt(b.cash))}
-      ${row(`城市房地產 ${b.cities.length} 座・房子 ${b.houses} 棟・飯店 ${b.hotels} 間`, fmt(b.cityTotal))}
-      ${b.cities.map(c => row(`　${esc(c.name)}${c.level ? (c.level >= MAX_LEVEL ? '・飯店' : '・房子 ' + c.level + ' 棟') : ''}（租金 ${fmt(c.rent)}／月）`, fmt(c.value))).join('')}
+      ${row(`城市房地產 ${b.cities.length} 座・房子 ${b.houses} 棟・旅館 ${b.hotels} 間`, fmt(b.cityTotal))}
+      ${b.cities.map(c => row(`　${esc(c.name)}${c.level ? (c.level >= MAX_LEVEL ? '・旅館' : '・房子 ' + c.level + ' 棟') : ''}（租金 ${fmt(c.rent)}／月）`, fmt(c.value))).join('')}
       ${row(`投資房地產與生意 ${b.deals.length} 筆`, fmt(b.dealTotal))}
       ${b.deals.map(a => row(`　${esc(a.name)}（淨收入 ${fmt(a.cashflow)}／月）${mine && assetSaleValue(s, me, a) > 0 ? ` <button class="mini" data-sellasset="${a.id}">急售拿回 ${wan(assetSaleValue(s, me, a))}</button>` : ''}`, fmt(a.cost))).join('')}
       ${row(`股票 ${b.stocks.reduce((t, x) => t + x.lots, 0)} 張`, fmt(b.stockTotal))}
@@ -515,24 +574,24 @@ function cityHTML(s, me) {
     ${REGION_TILES[r].map(i => {
       const c = s.cities[i]; const t = BOARD[i];
       const owner = c ? `<span class="dot" style="display:inline-block;width:10px;height:10px;background:${s.players[c.owner].color}"></span> ${esc(s.players[c.owner].name)}` : '<span class="small">還沒人買</span>';
-      const btn = c && c.owner === me && mine ? `${ownsRegion(s, me, r) && c.level < MAX_LEVEL ? `<button class="mini green" data-build="${i}">蓋${c.level === MAX_LEVEL - 1 ? '飯店' : '房子'} ${wan(buildCost(i))}</button>` : ''}<button class="mini" data-sellcity="${i}">賣回銀行</button>` : '';
-      return row(`<b>${t.name}</b> ${owner}${c && c.level ? `・${c.level >= MAX_LEVEL ? '飯店' : '房子 ' + c.level + ' 棟'}` : ''}<div class="small">房價 ${wan(t.price)}・過路費 ${fmt(cityToll(s, i))}・租金 ${fmt(cityRent(s, i))}／月</div>${btn}`, '');
+      const btn = c && c.owner === me && mine ? `${ownsRegion(s, me, r) && c.level < MAX_LEVEL ? `<button class="mini green" data-build="${i}">蓋${c.level === MAX_LEVEL - 1 ? '旅館' : '房子'} ${wan(buildCost(i))}</button>` : ''}<button class="mini" data-sellcity="${i}">賣回銀行</button>` : '';
+      return row(`<b>${t.name}</b> ${owner}${c && c.level ? `・${c.level >= MAX_LEVEL ? '旅館' : '房子 ' + c.level + ' 棟'}` : ''}<div class="small">房價 ${wan(t.price)}・過路費 ${fmt(cityToll(s, i))}・租金 ${fmt(cityRent(s, i))}／月</div>${btn}`, '');
     }).join('')}</table>`).join('')}
-    ${G.tips ? '<div class="hint">買齊同一區四座城市，過路費變兩倍，還可以蓋房子：房子越多，租金（被動收入）和過路費越高。賣回銀行只拿回七折，還要先還清該城市的房貸。</div>' : ''}`;
+    ${G.tips ? '<div class="hint">走到自己的城市就可以加蓋一層：1～4 棟房子，第 5 次蓋成旅館（最高級，過路費最貴）。買齊同一區四座城市，空地過路費變兩倍，而且隨時都能在這裡加蓋。賣回銀行只拿回七折，還要先還清該城市的房貸。</div>' : ''}`;
 }
 
 function cityPopupHTML(s, i) {
   const t = BOARD[i]; const c = s.cities[i]; const me = s.cur;
   const mine = c && c.owner === me && canOptional();
   return `<div class="modal" id="popbg"><div class="gcard"><div class="head" style="background:${REGIONS[t.region].color}">${t.name}・${REGIONS[t.region].name}</div><div class="inner">
-    <table class="ledger">${row('房價', fmt(t.price))}${row('擁有者', c ? esc(s.players[c.owner].name) : '還沒人買')}${row('建築', c ? (c.level >= MAX_LEVEL ? '飯店' : c.level + ' 棟房子') : '—')}${row('過路費', fmt(cityToll(s, i)))}${row('每月租金', fmt(cityRent(s, i)))}${row('蓋一棟房子', fmt(buildCost(i)))}</table>
-    <div class="acts">${mine && ownsRegion(s, me, t.region) && c.level < MAX_LEVEL ? `<button class="green" data-build="${i}">蓋${c.level === MAX_LEVEL - 1 ? '飯店' : '房子'}</button>` : ''}<button id="popclose">關閉</button></div>
+    <table class="ledger">${row('房價', fmt(t.price))}${row('擁有者', c ? esc(s.players[c.owner].name) : '還沒人買')}${row('建築', c ? (c.level >= MAX_LEVEL ? '旅館' : c.level + ' 棟房子') : '—')}${row('過路費', fmt(cityToll(s, i)))}${row('每月租金', fmt(cityRent(s, i)))}${row('蓋一棟房子', fmt(buildCost(i)))}</table>
+    <div class="acts">${mine && ownsRegion(s, me, t.region) && c.level < MAX_LEVEL ? `<button class="green" data-build="${i}">蓋${c.level === MAX_LEVEL - 1 ? '旅館' : '房子'}</button>` : ''}<button id="popclose">關閉</button></div>
   </div></div></div>`;
 }
 
 function decisionHTML(s) {
   const pd = s.pending; const p = s.players[s.cur]; const pi = s.cur;
-  const card = (color, title, inner, acts) => `<div class="modal"><div class="gcard"><div class="head" style="background:${color}">${title}</div><div class="inner">${inner}<div class="acts">${acts}</div><div style="text-align:center"><button class="ghost mini" data-a="hide">先看看棋盤</button></div></div></div></div>`;
+  const card = (color, title, inner, acts) => `<div class="modal"><div class="gcard flip"><div class="head" style="background:${color}">${title}</div><div class="inner">${inner}<div class="acts">${acts}</div>${countdownHTML(DECIDE_SECONDS)}<div style="text-align:center"><button class="ghost mini" data-a="hide">先看看棋盤</button></div></div></div></div>`;
   const cap = loanCapacity(s, pi);
   const needLoan = amt => amt > p.cash ? `<div class="small">現金不夠，會自動向銀行借 ${fmt(Math.ceil((amt - p.cash) / 10000) * 10000)}</div>` : '';
   const afford = amt => p.cash + cap >= amt;
@@ -546,6 +605,17 @@ function decisionHTML(s) {
         `<button class="primary" data-d="buycash" ${afford(t.price) ? '' : 'disabled'}>現金買 ${wan(t.price)}</button>
          <button class="green" data-d="buyloan" ${afford(down) ? '' : 'disabled'}>貸款買（頭期 ${wan(down)}）</button>
          <button data-d="pass">不買</button>`);
+    }
+    case 'build': {
+      const t = BOARD[pd.tile]; const c = s.cities[pd.tile]; const cost = buildCost(pd.tile); const nl = c.level + 1;
+      const what = nl === MAX_LEVEL ? '旅館' : `第 ${nl} 棟房子`;
+      const after = { ...s, cities: { ...s.cities, [pd.tile]: { ...c, level: nl } } };
+      return card(REGIONS[t.region].color, `🏗️ 回到自己的${t.name}`,
+        `<p>要加蓋${what}嗎？${nl === MAX_LEVEL ? '旅館是最高級，過路費最貴！' : ''}</p>
+        <table class="ledger">${row('目前', c.level ? (c.level + ' 棟房子') : '空地')}${row('加蓋費用', fmt(cost))}
+        ${row('過路費', `${fmt(cityToll(s, pd.tile))} → <b>${fmt(cityToll(after, pd.tile))}</b>`)}${row('每月租金', `${fmt(cityRent(s, pd.tile))} → <b>${fmt(cityRent(after, pd.tile))}</b>`)}${row('你的現金', fmt(p.cash))}</table>
+        ${G.tips ? `<div class="hint">加蓋後每月多 ${fmt(cityRent(after, pd.tile) - cityRent(s, pd.tile))} 租金，約 ${Math.round(cost / Math.max(1, cityRent(after, pd.tile) - cityRent(s, pd.tile)))} 個月回本；別人經過付的過路費也會變多。</div>` : ''}${needLoan(cost)}`,
+        `<button class="primary" data-d="build" ${afford(cost) ? '' : 'disabled'}>加蓋${what}（${wan(cost)}）</button><button data-d="nobuild">這次先不要</button>`);
     }
     case 'dealSize':
       return card('#3f8f5c', '🃏 投資機會', `<p>你要找哪一種投資？</p>${G.tips ? '<div class="hint">小交易：頭期款少（幾萬到幾十萬），適合剛起步。<br>大交易：頭期款要上百萬，但每月收入高很多，通常需要先存錢或借錢。</div>' : ''}<div class="small">你的現金 ${fmt(p.cash)}・還可以借 ${fmt(cap)}</div>`,
@@ -608,6 +678,58 @@ function debtHTML(s) {
   </div></div></div>`;
 }
 
+function countdownHTML(sec) {
+  return `<div class="cd" id="cd" data-sec="${sec}"></div>`;
+}
+function bigCard(deckKey, icon, title, bodyHTML, footHTML) {
+  const d = DECK[deckKey];
+  return `<div class="modal"><div class="gcard flip"><div class="head" style="background:${d.color}"><span>${d.name}</span></div>
+    <div class="art" style="--c:${d.color}"><div class="icon">${icon}</div></div>
+    <div class="inner"><h3 class="ctitle">${title}</h3>${bodyHTML}${footHTML}</div></div></div>`;
+}
+// 抽到的卡（命運、市場、消費、職業）：所有人都看得到
+function cardHTML(s) {
+  const pd = s.pending; const p = s.players[s.cur]; const mine = canAct();
+  const who = `<div class="who"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} 抽到</div>`;
+  const foot = mine ? `<div class="acts"><button class="primary" data-a="ack">確認</button></div>${countdownHTML(CARD_SECONDS)}`
+    : `<div class="small" style="text-align:center;margin-top:10px">等待 ${esc(p.name)} 確認…</div>${countdownHTML(CARD_SECONDS)}`;
+  if (pd.kind === 'role') {
+    const pr = PROFESSIONS.find(x => x.id === pd.prof);
+    const cf = pr.salary - (pr.tax + (pr.homeLoan ? pr.homeLoanPay : 0) + pr.carPay + pr.cardPay + pr.otherExp);
+    return bigCard('role', PROF_ICON[pr.id] || '🎭', `${who}${esc(pr.name)}`, `<p class="small">${esc(pr.desc || '')}</p>
+      <table class="ledger">${row('月薪', fmt(pr.salary))}${row('每月支出', fmt(-(pr.salary - cf)))}${row('每月現金流', fmt(cf), 'total')}${row('存款', fmt(pr.savings))}
+      ${row('自住房貸', pr.homeLoan ? fmt(-pr.homeLoan) : '租屋')}${row('車貸', fmt(-pr.carLoan))}${row('信用卡債', fmt(-pr.cardDebt))}</table>
+      ${G.tips ? `<div class="hint">目標：讓被動收入超過每月支出 ${fmt(pr.salary - cf)}，就擺脫老鼠賽跑、財務自由！</div>` : ''}`, foot);
+  }
+  const card = pd.card;
+  const title = pd.kind === 'doodad' ? `${esc(card.name)}<div class="num" style="color:var(--red)">${fmt(-card.cost)}</div>` : esc(card.text);
+  return bigCard(pd.kind, cardIcon(pd.kind, card), `${who}${title}`, '', foot);
+}
+// 別人正在做決定時，大家看得到內容
+function watchHTML(s) {
+  const pd = s.pending; const p = s.players[s.cur];
+  let deck = 'deal', icon = '🃏', title = '', body = '';
+  if (pd.kind === 'build') { const t = BOARD[pd.tile]; icon = '🏗️'; title = `要不要在${t.name}加蓋？`; body = `<table class="ledger">${row('加蓋費用', fmt(buildCost(pd.tile)))}${row('目前', s.cities[pd.tile].level + ' 棟')}</table>`; }
+  else if (pd.kind === 'buyCity') { const t = BOARD[pd.tile]; icon = '🏠'; title = `要不要買${t.name}？`; body = `<table class="ledger">${row('房價', fmt(t.price))}${row('每月租金', fmt(t.rent))}${row('過路費', fmt(t.toll))}</table>`; }
+  else if (pd.kind === 'dealSize') { title = '選擇小交易或大交易'; }
+  else if (pd.kind === 'deal') { const c = pd.card; icon = c.kind === 'stock' ? '📈' : c.kind === 're' ? '🏢' : '🏪'; title = c.kind === 'stock' ? `${esc(STOCK_BY_ID[c.stock].name)} 特價 ${fmt(c.price)}` : esc(c.name); body = `<p>${esc(c.text)}</p>${c.kind !== 'stock' ? `<table class="ledger">${row('頭期款', fmt(c.down))}${row('每月淨收入', fmt(c.cashflow))}</table>` : ''}`; }
+  else if (pd.kind === 'doodad') { deck = 'doodad'; icon = '🛍️'; title = `${esc(pd.card.name)} ${fmt(pd.card.cost)}`; body = '<p class="small">付現金或刷卡分期？</p>'; }
+  else if (pd.kind === 'charity') { icon = '❤️'; title = `要不要捐款 ${fmt(pd.amount)}？`; }
+  else if (pd.kind === 'offer' || pd.kind === 'cityOffer') { deck = 'market'; icon = '🤝'; title = esc(pd.card.text); }
+  return bigCard(deck, icon, `<div class="who"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} 正在考慮</div>${title}`, body,
+    `<div class="small" style="text-align:center;margin-top:10px">等待 ${esc(p.name)} 決定…</div>${countdownHTML(DECIDE_SECONDS)}<div style="text-align:center"><button class="ghost mini" data-a="hide">先看看棋盤</button></div>`);
+}
+
+function scheduleAutoEnd(s) {
+  clearTimeout(G.autoEnd);
+  G.autoEnd = setTimeout(() => {
+    const cur = G.shown;
+    if (!cur || cur !== s || !canAct() || cur.phase !== 'action' || G.hold || G.sheet || G.popup != null || G.menu) return;
+    if (cur.players[cur.cur].cash < 0) return;
+    scene.showHighlight(null); scene.hideDice(); submit({ type: 'endTurn' });
+  }, AUTO_END_MS);
+}
+
 function winnerHTML(s) {
   const rank = s.players.map((p, i) => ({ p, i, nw: netWorth(s, i) })).sort((a, b) => b.nw - a.nw);
   const host = isHostLike();
@@ -623,6 +745,8 @@ function menuHTML() {
   return `<div class="modal" id="menubg"><div class="gcard"><div class="head" style="background:var(--ink)">選單</div><div class="inner stack">
     <button id="mlow">${scene.lowPower ? '✅' : '⬜'} 省電模式（關閉陰影、降低畫質）</button>
     <button id="mtips">${G.tips ? '✅' : '⬜'} 教學提示</button>
+    <button id="mmusic">${audioPrefs().music ? '✅' : '⬜'} 背景音樂</button>
+    <button id="msfx">${audioPrefs().sfx ? '✅' : '⬜'} 音效</button>
     ${G.mode === 'online-game' ? `<div class="small">房號 ${esc(G.room.code)}${G.room.isHost ? '・你是房主，離開時遊戲會暫停，回來後可以繼續' : ''}</div>` : '<div class="small">本機遊戲會自動存檔。</div>'}
     <button class="primary" id="mquit">離開遊戲</button><button id="mclose">繼續玩</button>
   </div></div></div>`;
@@ -634,15 +758,18 @@ function bindGame(s, me) {
     const a = b.dataset.a;
     if (a === 'roll2') submit({ type: 'roll', dice: 2 });
     if (a === 'roll3') submit({ type: 'roll', dice: 3 });
-    if (a === 'end') { G.popup = null; scene.showHighlight(null); scene.hideDice(); submit({ type: 'endTurn' }); }
+    if (a === 'end') { G.popup = null; G.hold = false; G.sheet = null; scene.showHighlight(null); scene.hideDice(); submit({ type: 'endTurn' }); }
     if (a === 'hide') { G.modalHidden = true; renderGame(); }
+    if (a === 'role') submit({ type: 'drawRole' });
+    if (a === 'ack') submit({ type: 'ack' });
+    if (a === 'hold') { G.hold = true; clearTimeout(G.autoEnd); renderGame(); }
     if (a === 'reopen') { G.modalHidden = false; renderGame(); }
   });
   q('[data-d]').forEach(b => b.onclick = () => {
     const d = b.dataset.d;
     const map = {
       buycash: { type: 'buyCity', mode: 'cash' }, buyloan: { type: 'buyCity', mode: 'loan' }, pass: { type: 'pass' },
-      small: { type: 'dealSize', size: 'small' }, big: { type: 'dealSize', size: 'big' },
+      small: { type: 'dealSize', size: 'small' }, build: { type: 'buildHere', accept: true }, nobuild: { type: 'buildHere', accept: false }, big: { type: 'dealSize', size: 'big' },
       dealno: { type: 'deal', accept: false }, dcash: { type: 'doodad', mode: 'cash' }, dinst: { type: 'doodad', mode: 'installment' },
       cyes: { type: 'charity', accept: true }, cno: { type: 'charity', accept: false }, oyes: { type: 'offer', accept: true }, ono: { type: 'offer', accept: false },
     };
@@ -650,7 +777,10 @@ function bindGame(s, me) {
     else submit(map[d]);
   });
   q('[data-tab]').forEach(b => b.onclick = () => { G.sheet = G.sheet === b.dataset.tab ? null : b.dataset.tab; renderGame(); });
-  q('[data-chip]').forEach(b => b.onclick = () => { G.view = +b.dataset.chip; G.sheet = 'report'; renderGame(); });
+  q('[data-tab2]').forEach(b => b.onclick = () => { G.sheet = 'report'; renderGame(); });
+  q('[data-chip]').forEach(b => b.onclick = () => { const i = +b.dataset.chip; if (i === viewIdx()) return; G.peek = i; renderGame(); });
+  on('peekclose', () => { G.peek = null; renderGame(); });
+  const mb = document.getElementById('mybody'); if (mb) { mb.scrollTop = G.myScroll || 0; mb.onscroll = () => { G.myScroll = mb.scrollTop; }; }
   on('close', () => { G.sheet = null; G.view = null; renderGame(); });
   const who = document.getElementById('who'); if (who) who.onchange = () => { G.view = +who.value; renderGame(); };
   q('[data-buy]').forEach(b => b.onclick = () => submit({ type: 'buyStock', id: b.dataset.buy, lots: +b.dataset.lots }));
@@ -668,6 +798,8 @@ function bindGame(s, me) {
   on('menu', () => { G.menu = true; renderGame(); });
   on('mclose', () => { G.menu = false; renderGame(); });
   on('mlow', () => { scene.setLowPower(!scene.lowPower); store.set('lowPower', scene.lowPower); renderGame(); });
+  on('mmusic', () => { setMusic(!audioPrefs().music); renderGame(); });
+  on('msfx', () => { setSfx(!audioPrefs().sfx); renderGame(); });
   on('mtips', () => { G.tips = !G.tips; store.set('tips', G.tips); renderGame(); });
   on('mquit', () => { G.menu = false; if (G.mode === 'local') showHome(); else { if (G.room) store.del('lastRoom'); showHome(); } });
   on('again', () => { store.del('localSave'); showSetup('local'); });
@@ -693,12 +825,15 @@ function toast(text) {
 }
 
 function tickTimer() {
+  const cd = document.getElementById('cd');
+  if (cd && G.phaseSince) { const left = Math.max(0, Math.ceil(+cd.dataset.sec - (Date.now() - G.phaseSince) / 1000)); cd.textContent = left > 0 ? `${left} 秒後自動${G.shown && G.shown.phase === 'card' ? '關閉' : '幫你決定'}` : ''; }
   const el = document.getElementById('timer'); const s = G.shown;
   if (!el || !s) return;
   const left = Math.max(0, s.settings.minutes * 60000 - (Date.now() - s.startedAt));
   const m = Math.floor(left / 60000), sec = Math.floor(left / 1000) % 60;
   el.textContent = left > 0 ? `⏱ ${m}:${String(sec).padStart(2, '0')}` : '⏱ 最後一輪';
 }
-setInterval(() => { tickTimer(); if (G.mode === 'online-game' && G.room && G.room.isHost && !G.aiTimer && !G.busy) afterIdle(); }, 1000);
+setInterval(() => { tickTimer();
+  if (G.mode === 'local' && !G.aiTimer && !G.busy) afterIdle(); if (G.mode === 'online-game' && G.room && G.room.isHost && !G.aiTimer && !G.busy) afterIdle(); }, 1000);
 
 boot();

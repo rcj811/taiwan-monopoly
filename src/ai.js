@@ -17,6 +17,8 @@ export function aiAction(s, pi) {
   const cap = loanCapacity(s, pi);
   const cf = cashflow(s, pi);
 
+  if (s.phase === 'role') return { type: 'drawRole' };
+  if (s.phase === 'card') return { type: 'ack' };
   if (s.phase === 'decide') {
     const pd = s.pending;
     switch (pd.kind) {
@@ -35,6 +37,11 @@ export function aiAction(s, pi) {
         if (p.cash - down >= reserve * 0.25 * (1 - bonus) && cf - loanPay + t.rent > 0) return { type: 'buyCity', mode: 'loan' };
         if (lv === 'hard' && mineInRegion >= 2 && p.cash + cap - down > 0) return { type: 'buyCity', mode: 'loan' };
         return { type: 'pass' };
+      }
+      case 'build': {
+        const cost = buildCost(pd.tile);
+        if (lv === 'easy') return { type: 'buildHere', accept: p.cash - cost > reserve && chance(s, pi, 6) < 0.6 };
+        return { type: 'buildHere', accept: p.cash - cost >= reserve * (lv === 'hard' ? 0.6 : 0.9) };
       }
       case 'dealSize': {
         const big = lv !== 'easy' && p.cash + Math.min(cap, cf * 60) >= 1500000;
@@ -96,7 +103,7 @@ export function aiAction(s, pi) {
         // 蓋房子
         for (const i of ownedCities(s, pi)) {
           const c = s.cities[i];
-          if (c.level < 4 && ownsRegion(s, pi, BOARD[i].region) && p.cash - buildCost(i) > reserve * 1.5) return { type: 'build', tile: i };
+          if (c.level < 5 && ownsRegion(s, pi, BOARD[i].region) && p.cash - buildCost(i) > reserve * 1.5) return { type: 'build', tile: i };
         }
         // 還銀行借款
         if (p.bankLoan > 0 && p.cash > reserve * 2 + 10000) {

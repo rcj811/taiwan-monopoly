@@ -62,6 +62,44 @@ t('急售投資房地產：九折扣掉貸款', () => {
   assert.equal(applyAction(s, 0, { type: 'sellAsset', id: 9 }, 0), null);
   assert.equal(s.players[0].cash, c0 + 8000000 * 0.9 - 6800000);
 });
+t('開局抽職業：每人輪流抽，確認後才換下一位，職業不重複', () => {
+  const s = createGame({}, [{ name: 'A' }, { name: 'B' }, { name: 'C' }], 7, 0);
+  assert.equal(s.phase, 'role');
+  for (let i = 0; i < 3; i++) {
+    assert.equal(s.cur, i); assert.equal(applyAction(s, i, { type: 'drawRole' }, 0), null);
+    assert.equal(s.phase, 'card'); assert.ok(s.players[i].prof);
+    assert.equal(applyAction(s, i, { type: 'ack' }, 0), null);
+  }
+  assert.equal(s.phase, 'roll'); assert.equal(s.cur, 0);
+  assert.equal(new Set(s.players.map(p => p.prof)).size, 3);
+  assert.ok(s.players.every(p => p.cash > 0));
+});
+t('命運卡：先給大家看，確認後才生效', () => {
+  for (let seed = 0; seed < 20000; seed++) {
+    const s = g(); s.players[0].pos = 18; s.rng = seed;
+    applyAction(s, 0, { type: 'roll', dice: 2 }, 0);
+    if (s.players[0].pos !== 20) continue;
+    assert.equal(s.phase, 'card'); assert.equal(s.pending.kind, 'fate');
+    const before = JSON.stringify(s.players[0]);
+    assert.ok(applyAction(s, 0, { type: 'endTurn' }, 0)); // 還沒確認不能結束
+    assert.equal(JSON.stringify(s.players[0]), before);
+    assert.equal(applyAction(s, 0, { type: 'ack' }, 0), null);
+    assert.notEqual(s.phase, 'card');
+    assert.ok(s.log.some(l => l.t.includes('A：抽到命運')));
+    return;
+  }
+  assert.fail('找不到落在命運格的骰子');
+});
+t('走到自己的城市可以加蓋，第 5 次蓋成旅館', () => {
+  const s = g(); s.players[0].cash = 5000000; s.cities[3] = { owner: 0, level: 0, loan: 0 };
+  for (let k = 1; k <= 6; k++) {
+    s.phase = 'decide'; s.pending = { kind: 'build', tile: 3 };
+    const e = applyAction(s, 0, { type: 'buildHere', accept: true }, 0);
+    if (k <= 5) { assert.equal(e, null); assert.equal(s.cities[3].level, k); } else assert.ok(e === null || s.cities[3].level === 5);
+    if (k === 5) assert.ok(s.log.at(-1).t.includes('蓋了旅館'));
+  }
+  assert.ok(cityToll(s, 3) >= BOARD[3].toll * 13);
+});
 t('財務自由模式：被動收入超過支出就獲勝', () => {
   const s = g(); s.players[0].assets.push({ id: 1, kind: 'biz', name: 'x', cost: 1, down: 1, mortgage: 0, cashflow: 70000 });
   applyAction(s, 0, { type: 'loan', amount: 10000 }, 0);

@@ -54,25 +54,27 @@ BOARD.forEach((t, i) => { t.i = i; });
 
 export const REGION_TILES = REGIONS.map((_, r) => BOARD.filter(t => t.type === 'city' && t.region === r).map(t => t.i));
 
-// 蓋房子：等級 0~4（4 = 飯店），每級費用 = 房價 × 0.4
+// 蓋房子：走到自己的城市就能加蓋一層。1～4 棟房子，第 5 次蓋成旅館（最高級）
 export const BUILD_COST_RATE = 0.5;
-export const TOLL_MULT = [1, 2.5, 5, 8, 12];
-export const RENT_MULT = [1, 1.5, 2, 2.6, 3.5];
-export const MAX_LEVEL = 4;
+export const TOLL_MULT = [1, 2, 3.5, 5.5, 8, 13];
+export const RENT_MULT = [1, 1.4, 1.8, 2.3, 2.9, 4];
+export const MAX_LEVEL = 5;
 
 export const CITY_LOAN_DOWN = 0.3;      // 城市貸款頭期 30%
 export const LOAN_RATE = 0.01;          // 貸款每月付 1%
 export const LOAN_UNIT = 10000;
 
 export const PROFESSIONS = [
-  { id: 'eng', name: '工程師', salary: 85000, tax: 9000, homeLoanPay: 22000, carPay: 9000, cardPay: 3000, otherExp: 22000, childExp: 9000, homeLoan: 4800000, carLoan: 350000, cardDebt: 60000, savings: 150000 },
-  { id: 'nurse', name: '護理師', salary: 56000, tax: 3500, homeLoanPay: 13000, carPay: 4000, cardPay: 2000, otherExp: 16000, childExp: 7000, homeLoan: 2800000, carLoan: 150000, cardDebt: 40000, savings: 80000 },
-  { id: 'teacher', name: '老師', salary: 62000, tax: 4500, homeLoanPay: 15000, carPay: 5000, cardPay: 2000, otherExp: 18000, childExp: 7000, homeLoan: 3200000, carLoan: 200000, cardDebt: 40000, savings: 100000 },
-  { id: 'sales', name: '業務', salary: 70000, tax: 6000, homeLoanPay: 18000, carPay: 8000, cardPay: 4000, otherExp: 20000, childExp: 8000, homeLoan: 3800000, carLoan: 300000, cardDebt: 80000, savings: 110000 },
-  { id: 'manager', name: '店長', salary: 48000, tax: 2500, homeLoanPay: 11000, carPay: 3000, cardPay: 2000, otherExp: 15000, childExp: 6000, homeLoan: 2400000, carLoan: 120000, cardDebt: 40000, savings: 50000 },
-  { id: 'driver', name: '計程車司機', salary: 45000, tax: 1500, homeLoanPay: 9000, carPay: 7000, cardPay: 1500, otherExp: 13000, childExp: 6000, homeLoan: 1900000, carLoan: 280000, cardDebt: 30000, savings: 40000 },
-  { id: 'doctor', name: '醫師', salary: 180000, tax: 30000, homeLoanPay: 45000, carPay: 15000, cardPay: 6000, otherExp: 40000, childExp: 15000, homeLoan: 9800000, carLoan: 900000, cardDebt: 120000, savings: 120000 },
-  { id: 'civil', name: '公務員', salary: 52000, tax: 2500, homeLoanPay: 13000, carPay: 4000, cardPay: 1500, otherExp: 16000, childExp: 6500, homeLoan: 2700000, carLoan: 160000, cardDebt: 30000, savings: 120000 },
+  { id: 'eng', name: '工程師', salary: 85000, tax: 9000, homeLoanPay: 22000, carPay: 9000, cardPay: 3000, otherExp: 22000, childExp: 9000, homeLoan: 4800000, carLoan: 350000, cardDebt: 60000, savings: 150000, desc: '科技業上班族，薪水高但房貸車貸也重。' },
+  { id: 'nurse', name: '護理師', salary: 56000, tax: 3500, homeLoanPay: 13000, carPay: 4000, cardPay: 2000, otherExp: 16000, childExp: 7000, homeLoan: 2800000, carLoan: 150000, cardDebt: 40000, savings: 80000, desc: '醫院輪班，工作辛苦但收入穩定。' },
+  { id: 'teacher', name: '老師', salary: 62000, tax: 4500, homeLoanPay: 15000, carPay: 5000, cardPay: 2000, otherExp: 18000, childExp: 7000, homeLoan: 3200000, carLoan: 200000, cardDebt: 40000, savings: 100000, desc: '寒暑假可以好好規劃理財。' },
+  { id: 'sales', name: '業務', salary: 70000, tax: 6000, homeLoanPay: 18000, carPay: 8000, cardPay: 4000, otherExp: 20000, childExp: 8000, homeLoan: 3800000, carLoan: 300000, cardDebt: 80000, savings: 110000, desc: '業績好就賺得多，花錢也比較大方。' },
+  { id: 'manager', name: '店長', salary: 48000, tax: 2500, homeLoanPay: 11000, carPay: 3000, cardPay: 2000, otherExp: 15000, childExp: 6000, homeLoan: 2400000, carLoan: 120000, cardDebt: 40000, savings: 50000, desc: '管理門市，熟悉做生意的眉角。' },
+  { id: 'driver', name: '計程車司機', salary: 45000, tax: 1500, homeLoanPay: 9000, carPay: 7000, cardPay: 1500, otherExp: 13000, childExp: 6000, homeLoan: 1900000, carLoan: 280000, cardDebt: 30000, savings: 40000, desc: '自己就是老闆，但車貸壓力不小。' },
+  { id: 'doctor', name: '醫師', salary: 180000, tax: 30000, homeLoanPay: 45000, carPay: 15000, cardPay: 6000, otherExp: 40000, childExp: 15000, homeLoan: 9800000, carLoan: 900000, cardDebt: 120000, savings: 120000, desc: '收入最高，但支出也最高，最難擺脫老鼠賽跑。' },
+  { id: 'delivery', name: '外送員', salary: 42000, tax: 1000, homeLoanPay: 0, carPay: 3000, cardPay: 2000, otherExp: 26000, childExp: 6000, homeLoan: 0, carLoan: 60000, cardDebt: 40000, savings: 30000, desc: '騎機車穿梭大街小巷，收入靠跑單，租屋生活。' },
+  { id: 'chef', name: '廚師', salary: 50000, tax: 2000, homeLoanPay: 12000, carPay: 3000, cardPay: 2000, otherExp: 16000, childExp: 6500, homeLoan: 2600000, carLoan: 90000, cardDebt: 30000, savings: 60000, desc: '在餐廳掌廚，夢想有一天開自己的店。' },
+  { id: 'civil', name: '公務員', salary: 52000, tax: 2500, homeLoanPay: 13000, carPay: 4000, cardPay: 1500, otherExp: 16000, childExp: 6500, homeLoan: 2700000, carLoan: 160000, cardDebt: 30000, savings: 120000, desc: '鐵飯碗，收入穩定、存款最多。' },
 ];
 
 // 股票（虛構公司），一張 = 1000 股；div = 每次發薪日每股配息

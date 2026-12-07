@@ -108,3 +108,49 @@ h1,h2,h3{margin:0;line-height:1.1}
 .winner .big{font-size:34px;color:var(--red)}
 .connbar{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 130px);transform:translateX(-50%);background:var(--red);color:#fff;font-weight:700;padding:8px 14px;border-radius:12px;z-index:9;box-shadow:var(--shadow);max-width:92vw;text-align:center}
 @media(max-width:600px){.chip{width:150px;padding:6px 8px}.chip .cash{font-size:15px}.topright{top:calc(max(8px,env(safe-area-inset-top)) + 100px)}.tabs button{padding:6px 8px;font-size:13px}}
+
+.feed{position:absolute;left:8px;bottom:150px;width:min(360px,calc(100% - 16px));display:grid;gap:4px;pointer-events:none}
+.feed div{background:rgba(42,32,24,.78);color:#f6efdc;font-size:13px;padding:5px 10px;border-radius:9px;display:flex;gap:6px;align-items:flex-start;line-height:1.35}
+.feed div:nth-last-child(n+3){opacity:.75}
+.feed .dot{width:10px;height:10px;margin-top:4px;flex:none}
+@media(max-width:600px){.feed{bottom:158px}.feed div:nth-last-child(n+4){display:none}.lastlog{display:none}}
+.gcard.flip{animation:flip .55s cubic-bezier(.2,.8,.3,1)}
+@keyframes flip{0%{transform:perspective(900px) rotateY(95deg) scale(.8);opacity:0}60%{transform:perspective(900px) rotateY(-8deg) scale(1.02);opacity:1}100%{transform:none}}
+@media(prefers-reduced-motion:reduce){.gcard.flip{animation:none}}
+.gcard .art{height:120px;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#fffaf0 0,#f1e6c8 55%,color-mix(in srgb,var(--c) 30%,#f1e6c8) 100%);border-bottom:2px dashed var(--line);position:relative;overflow:hidden}
+.gcard .art::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(45deg,transparent 0 14px,rgba(0,0,0,.03) 14px 28px)}
+.gcard .art .icon{font-size:72px;filter:drop-shadow(0 6px 6px rgba(0,0,0,.25));position:relative}
+.gcard .head{display:flex;justify-content:space-between;align-items:center}
+.ctitle{font-size:20px;line-height:1.35;margin:0 0 8px}
+.who{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--muted);font-weight:700;margin-bottom:4px}
+.who .dot{width:12px;height:12px}
+.cd{text-align:center;font-size:13px;color:var(--muted);margin-top:6px;min-height:1.2em}
+
+/* 右邊：自己的財務報表（固定）；左邊：遊戲紀錄（固定） */
+.mypanel,.logpanel{position:absolute;top:calc(max(8px,env(safe-area-inset-top)) + 128px);background:rgba(246,239,220,.97);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.mypanel{right:8px;bottom:8px;width:380px}
+.logpanel{left:8px;bottom:8px;width:290px;background:rgba(42,32,24,.88);color:#f6efdc}
+.mypanel header,.logpanel header{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:2px solid var(--line)}
+.logpanel header{border-color:rgba(255,255,255,.15)}
+.mypanel header h3,.logpanel header h3{font-size:17px}
+.mypanel .body,.logpanel .body{overflow:auto;padding:8px 14px 14px;flex:1}
+.logpanel .body div{display:flex;gap:7px;font-size:13.5px;line-height:1.4;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.logpanel .dot{width:10px;height:10px;margin-top:4px;flex:none}
+.mysum{display:none}
+@media(min-width:900px){
+  .feed{display:none}
+  .dock{left:306px;right:396px}
+  .sheet{right:396px;top:calc(max(8px,env(safe-area-inset-top)) + 128px);bottom:150px}
+  .players{padding-right:130px}
+  .topright{top:max(8px,env(safe-area-inset-top))}
+  .tabs button[data-tab="report"]{display:none}
+  .lastlog{display:none}
+}
+@media(max-width:899px){
+  .mypanel,.logpanel{display:none}
+  .mysum{display:flex;position:absolute;left:6px;right:6px;top:calc(max(8px,env(safe-area-inset-top)) + 104px);gap:8px;background:rgba(246,239,220,.96);border-radius:12px;padding:6px 10px;box-shadow:0 3px 0 rgba(0,0,0,.2);cursor:pointer;align-items:center}
+  .mysum>div{flex:1;display:flex;flex-direction:column;min-width:0}
+  .mysum b{font-size:14px}
+  .topright{top:calc(max(8px,env(safe-area-inset-top)) + 160px)}
+  .sheet{top:calc(max(8px,env(safe-area-inset-top)) + 158px)}
+}
