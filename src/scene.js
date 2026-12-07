@@ -220,35 +220,79 @@ function windows(g, w, h, d, rows, cols, y0, color = '#cfe8ff') {
     m.position.set(-w / 2 + (c + 0.5) * w / cols, y0 + (r + 0.5) * h / rows, d / 2 + 0.006); g.add(m);
   }
 }
+// 每區的建築風格：外牆、樓層線、屋頂、窗戶顏色
 const STYLES = [
-  { // 外島：閩式石頭厝、燕尾古厝
-    house: g => { boxM(g, 0.2, 0.18, 0.2, '#b8afa0'); gable(g, 0.24, 0.12, 0.22, '#b5442d', 0.18); },
-    hotel: g => { boxM(g, 0.78, 0.32, 0.42, '#c9bfae'); gable(g, 0.86, 0.22, 0.46, '#a83a26', 0.32); for (const x of [-0.44, 0.44]) { const t = boxM(g, 0.08, 0.06, 0.46, '#a83a26', x, 0.48); t.rotation.z = x > 0 ? -0.6 : 0.6; } windows(g, 0.78, 0.32, 0.42, 1, 4, 0.02, '#ffe3a3'); } },
-  { // 東南：海邊木屋、度假木造旅館
-    house: g => { boxM(g, 0.2, 0.17, 0.2, '#d9b48a'); gable(g, 0.25, 0.11, 0.23, '#4e8fb5', 0.17); },
-    hotel: g => { boxM(g, 0.82, 0.42, 0.44, '#e3c497'); boxM(g, 0.86, 0.04, 0.5, '#8a5a32', 0, 0.42); boxM(g, 0.7, 0.2, 0.38, '#e8cfa5', 0, 0.46); gable(g, 0.8, 0.16, 0.44, '#3f7fa6', 0.66); windows(g, 0.82, 0.42, 0.44, 2, 4, 0, '#bfe6ff'); } },
-  { // 山海：山中小木屋、溫泉旅館
-    house: g => { boxM(g, 0.2, 0.17, 0.2, '#8a5a3c'); gable(g, 0.26, 0.15, 0.23, '#2f6e4e', 0.17); },
-    hotel: g => { boxM(g, 0.8, 0.5, 0.44, '#9b6a48'); gable(g, 0.9, 0.26, 0.5, '#2f6e4e', 0.5); windows(g, 0.8, 0.5, 0.44, 2, 4, 0, '#ffd9a0'); const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 8), plastic('#6b6b6b')); c.position.set(0.25, 0.85, 0); g.add(c); } },
-  { // 嘉雲：紅磚三合院、紅磚大旅社
-    house: g => { boxM(g, 0.21, 0.16, 0.2, '#b5523b'); gable(g, 0.25, 0.1, 0.23, '#7a3020', 0.16); boxM(g, 0.06, 0.1, 0.01, '#5a3a20', 0, 0, 0.105); },
-    hotel: g => { boxM(g, 0.8, 0.58, 0.44, '#b5523b'); boxM(g, 0.84, 0.05, 0.48, '#e9dcbc', 0, 0.58); windows(g, 0.8, 0.58, 0.44, 3, 4, 0, '#ffe3a3'); boxM(g, 0.3, 0.1, 0.02, '#c8372d', 0, 0.62, 0.23); } },
-  { // 中部：透天厝、商務旅館
-    house: g => { boxM(g, 0.18, 0.36, 0.2, '#e8e0cf'); boxM(g, 0.2, 0.03, 0.06, '#9aa3ad', 0, 0.2, 0.12); boxM(g, 0.2, 0.03, 0.22, '#8a7a66', 0, 0.36); windows(g, 0.18, 0.36, 0.2, 2, 1, 0); },
-    hotel: g => { boxM(g, 0.66, 0.9, 0.44, '#d9d3c4'); boxM(g, 0.7, 0.05, 0.48, '#6b6b6b', 0, 0.9); windows(g, 0.66, 0.9, 0.44, 5, 3, 0); boxM(g, 0.4, 0.12, 0.02, '#e0a21e', 0, 0.78, 0.23); } },
-  { // 港都：藍白港邊公寓、港景飯店
-    house: g => { boxM(g, 0.2, 0.3, 0.2, '#f3f6f8'); boxM(g, 0.21, 0.08, 0.21, '#2b6cb0', 0, 0.3); windows(g, 0.2, 0.3, 0.2, 2, 2, 0, '#9ad0ff'); },
-    hotel: g => { boxM(g, 0.62, 1.0, 0.44, '#f3f6f8'); for (let k = 0; k < 4; k++) boxM(g, 0.64, 0.03, 0.46, '#2b6cb0', 0, 0.22 + k * 0.22); boxM(g, 0.5, 0.12, 0.36, '#2b6cb0', 0, 1.0); windows(g, 0.62, 1.0, 0.44, 4, 3, 0, '#9ad0ff'); } },
-  { // 科技：玻璃辦公樓、現代飯店
-    house: g => { boxM(g, 0.19, 0.42, 0.19, '#7fb3c9'); boxM(g, 0.2, 0.02, 0.2, '#dfe7ea', 0, 0.42); windows(g, 0.19, 0.42, 0.19, 4, 2, 0, '#e6fbff'); },
-    hotel: g => { boxM(g, 0.5, 1.25, 0.4, '#5f9fbf'); boxM(g, 0.3, 0.25, 0.3, '#5f9fbf', 0.2, 1.25); windows(g, 0.5, 1.25, 0.4, 7, 3, 0, '#e6fbff'); const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.02, 0.3, 6), plastic('#dfe7ea')); sp.position.set(-0.1, 1.4, 0); g.add(sp); } },
-  { // 雙北：都市大樓、摩天大樓飯店
-    house: g => { boxM(g, 0.19, 0.55, 0.19, '#4a5a6a'); boxM(g, 0.15, 0.1, 0.15, '#4a5a6a', 0, 0.55); windows(g, 0.19, 0.55, 0.19, 5, 2, 0, '#ffe9a8'); },
-    hotel: g => { for (let k = 0; k < 4; k++) boxM(g, 0.5 - k * 0.08, 0.42, 0.4 - k * 0.06, '#3d4c5c', 0, k * 0.42); windows(g, 0.5, 0.42, 0.4, 2, 3, 0, '#ffe9a8'); const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.02, 0.4, 6), plastic('#c9d3dc')); sp.position.y = 1.88; g.add(sp); boxM(g, 0.3, 0.08, 0.02, '#c8372d', 0, 0.5, 0.205); } },
+  { wall: '#d8ccb6', trim: '#8a7a66', roof: 'swallow', roofColor: '#b5442d', win: '#ffe3a3', door: '#6b3a24' },  // 外島：閩式石頭厝
+  { wall: '#f2dfc0', trim: '#8a5a32', roof: 'gable', roofColor: '#3f7fa6', win: '#bfe6ff', door: '#8a5a32' },    // 東南：海邊木屋
+  { wall: '#a8754f', trim: '#5e3c25', roof: 'gable', roofColor: '#2f6e4e', win: '#ffd9a0', door: '#4a2e1a' },    // 山海：山中木屋
+  { wall: '#b5523b', trim: '#efe2c4', roof: 'tile', roofColor: '#7a3020', win: '#ffe3a3', door: '#4a2a1a' },     // 嘉雲：紅磚
+  { wall: '#ece5d6', trim: '#9aa3ad', roof: 'tank', roofColor: '#8a8f96', win: '#cfe8ff', door: '#5a5f66' },     // 中部：透天
+  { wall: '#f6f8fa', trim: '#2b6cb0', roof: 'flat', roofColor: '#2b6cb0', win: '#9ad0ff', door: '#2b4f80' },     // 港都：藍白
+  { wall: '#8fc0d4', trim: '#e6eef1', roof: 'antenna', roofColor: '#dfe7ea', win: '#effcff', door: '#3a6070' },  // 科技：玻璃
+  { wall: '#56677a', trim: '#cdd6df', roof: 'spire', roofColor: '#cdd6df', win: '#ffe9a8', door: '#2a3440' },    // 雙北：都市
 ];
-export function building(region, hotel) {
+const FW = 0.64, FD = 0.42, FH = 0.17;   // 每層樓的寬、深、高
+function textPlane(text, bg, fg, w, h) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = Math.round(256 * h / w); const g = cv.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = fg;
+  g.font = `900 ${Math.round(cv.height * 0.62)}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, cv.width / 2, cv.height * 0.54);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.35 }));
+}
+function floorBlock(g, st, y, w, d, h, cols, ground) {
+  boxM(g, w, h, d, st.wall, 0, y);
+  boxM(g, w + 0.03, 0.02, d + 0.03, st.trim, 0, y + h - 0.01);           // 樓層線
+  const glass = new THREE.MeshStandardMaterial({ color: st.win, emissive: st.win, emissiveIntensity: 0.45, roughness: 0.15 });
+  for (const side of [1, -1]) for (let c = 0; c < cols; c++) {             // 前後窗戶
+    if (ground && side === 1 && c === Math.floor(cols / 2)) continue;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w / cols * 0.55, h * 0.5, 0.012), glass);
+    m.position.set(-w / 2 + (c + 0.5) * w / cols, y + h * 0.5, side * (d / 2 + 0.006)); g.add(m);
+  }
+  for (const side of [1, -1]) {                                            // 側面窗戶
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.012, h * 0.5, d * 0.4), glass);
+    m.position.set(side * (w / 2 + 0.006), y + h * 0.5, 0); g.add(m);
+  }
+  if (ground) {                                                             // 一樓大門與雨遮
+    boxM(g, w / cols * 0.7, h * 0.72, 0.014, st.door, -w / 2 + (Math.floor(cols / 2) + 0.5) * w / cols, y, d / 2 + 0.004);
+    const aw = boxM(g, w * 0.9, 0.018, 0.11, st.roofColor, 0, y + h * 0.78, d / 2 + 0.05); aw.rotation.x = 0.25;
+  } else {                                                                  // 樓上小陽台
+    boxM(g, w * 0.5, 0.014, 0.06, st.trim, 0, y + 0.005, d / 2 + 0.03);
+  }
+}
+function roofOn(g, st, y, w, d) {
+  switch (st.roof) {
+    case 'swallow': { gable(g, w + 0.06, 0.16, d + 0.06, st.roofColor, y); for (const x of [-1, 1]) { const t = boxM(g, 0.1, 0.04, d + 0.06, st.roofColor, x * (w / 2 + 0.03), y + 0.12); t.rotation.z = -x * 0.7; } break; }
+    case 'gable': gable(g, w + 0.08, 0.2, d + 0.08, st.roofColor, y); break;
+    case 'tile': gable(g, w + 0.06, 0.13, d + 0.06, st.roofColor, y); boxM(g, w + 0.08, 0.02, 0.04, '#5a2014', 0, y + 0.12); break;
+    case 'tank': boxM(g, w + 0.02, 0.03, d + 0.02, st.roofColor, 0, y); { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 12), plastic('#c9ced4')); t.position.set(w * 0.25, y + 0.09, 0); t.castShadow = true; g.add(t); } break;
+    case 'flat': boxM(g, w + 0.03, 0.04, d + 0.03, st.roofColor, 0, y); boxM(g, w * 0.4, 0.08, d * 0.5, st.wall, -w * 0.2, y + 0.04); break;
+    case 'antenna': boxM(g, w * 0.7, 0.05, d * 0.7, st.roofColor, 0, y); { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.25, 6), plastic('#e6eef1')); a.position.set(w * 0.2, y + 0.17, 0); g.add(a); } break;
+    case 'spire': boxM(g, w * 0.8, 0.06, d * 0.8, st.wall, 0, y); boxM(g, w * 0.5, 0.06, d * 0.5, st.wall, 0, y + 0.06); { const a = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.016, 0.32, 6), plastic(st.roofColor)); a.position.y = y + 0.28; g.add(a); } break;
+  }
+}
+// 一棟建築：level 1～4 是樓層數，5 是旅館
+export function building(region, level, cityName = '') {
   const g = new THREE.Group(); const st = STYLES[region] || STYLES[4];
-  (hotel ? st.hotel : st.house)(g); return g;
+  if (level < 5) {
+    for (let k = 0; k < level; k++) floorBlock(g, st, k * FH, FW, FD, FH, 3, k === 0);
+    roofOn(g, st, level * FH, FW, FD);
+  } else {
+    // 旅館：更寬更高、6 層、頂樓招牌、入口雨遮與燈
+    const W = 0.86, D = 0.5, H = 0.19, N = 6;
+    boxM(g, W + 0.08, 0.05, D + 0.08, st.trim, 0, 0);
+    for (let k = 0; k < N; k++) floorBlock(g, st, 0.05 + k * H, W, D, H, 4, k === 0);
+    const top = 0.05 + N * H;
+    boxM(g, W + 0.04, 0.05, D + 0.04, st.trim, 0, top);
+    const sign = textPlane(`${cityName}旅館`, '#c8372d', '#fff4d6', W * 0.9, 0.2); sign.position.set(0, top + 0.17, D / 2 - 0.02); g.add(sign);
+    const back = boxM(g, W * 0.92, 0.22, 0.03, '#7a1e16', 0, top + 0.06, D / 2 - 0.04);
+    const canopy = boxM(g, W * 0.55, 0.025, 0.18, '#c8372d', 0, 0.05 + H * 0.82, D / 2 + 0.09);
+    for (const x of [-1, 1]) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ffb020', emissiveIntensity: 1.2 })); l.position.set(x * W * 0.3, 0.05 + H * 0.6, D / 2 + 0.02); g.add(l); }
+    roofOn(g, st, top + 0.05, W * 0.8, D * 0.8);
+    void back; void canopy;
+  }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
 }
 
 function house(hotel) {
@@ -593,12 +637,11 @@ export class Scene3D {
       // 房子蓋在棋盤外側的桌面上（面向外面），旅館是一整棟
       const out = center.clone().add(inw.clone().multiplyScalar(-(CELL * 0.5 + 0.34))); out.y = 0;
       const region = BOARD[i].region; const face = Math.atan2(-inw.x, -inw.z);
-      const base = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.94, 0.03, 0.56), new THREE.MeshStandardMaterial({ color, roughness: 0.6, transparent: true, opacity: 0.55 }));
-      base.position.copy(out); base.position.y = 0.015; base.rotation.y = face; base.receiveShadow = true; grp.add(base);
-      if (c.level >= 5) { const h = building(region, true); h.position.copy(out); h.position.y = 0.03; h.rotation.y = face; grp.add(h); }
-      else for (let k = 0; k < c.level; k++) {
-        const h = building(region, false); h.position.copy(out).add(across.clone().multiplyScalar((k - 1.5) * 0.23)); h.position.y = 0.03;
-        h.rotation.y = face; grp.add(h);
+      if (c.level > 0) {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.96, 0.03, 0.62), new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
+        base.position.copy(out); base.position.y = 0.015; base.rotation.y = face; base.receiveShadow = true; grp.add(base);
+        const h = building(region, c.level, BOARD[i].name); h.position.copy(out); h.position.y = 0.03; h.rotation.y = face; grp.add(h);
+        void across;
       }
       this.scene.add(grp); this.cityObjs[i] = { key, group: grp };
       // 剛蓋好的有長出來的動畫
