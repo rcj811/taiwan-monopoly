@@ -1,67 +1,62 @@
 // 遊戲固定資料：棋盤、職業、城市、卡片、股票（金額單位：新台幣）
 
+// ===== 正統大富翁 40 格棋盤：台灣 22 縣市 + 4 車站 + 2 公用事業 =====
+export const WAN = 10000;
 export const REGIONS = [
-  { name: '北部', color: '#c8372d' },
-  { name: '中部', color: '#e08a1e' },
-  { name: '南部', color: '#2f8f4e' },
-  { name: '東部', color: '#2b6cb0' },
+  { name: '外島', color: '#8b5a2b' },
+  { name: '東南', color: '#5fb4d9' },
+  { name: '山海', color: '#d94f9a' },
+  { name: '嘉雲', color: '#e8892b' },
+  { name: '中部', color: '#d23b3b' },
+  { name: '港都', color: '#e0b21a' },
+  { name: '科技', color: '#2f9e55' },
+  { name: '雙北', color: '#2b4fb0' },
 ];
-
-// 城市：price 房價、rent 每月租金（被動收入）、toll 過路費
-const C = (name, region, price, landmark) => ({
-  type: 'city', name, region, price,
-  rent: Math.round(price * 0.012 / 100) * 100,
-  toll: Math.round(price * 0.03 / 100) * 100,
-  landmark,
-});
-
-// 32 格，四個角落是 0、8、16、24
+// 過路費（每次停留）= 房價 × 倍率，倍率依房價高低在下列範圍內：空地、1～4 棟房子、旅館
+const TOLL_F = r => [0.05 + 0.075 * r, 0.2 + 0.3 * r, 0.6 + 0.9 * r, 1.6 + 1.9 * r, 2.2 + 2.05 * r, 3 + 2 * r];
+export const U = 2000; // 大富翁 1 元 = 新台幣 2,000 元
+const C = (name, region, mono, landmark) => {
+  const price = mono * U; const r = (mono - 60) / 340;
+  return { type: 'city', name, region, price, landmark, tolls: TOLL_F(r).map(f => Math.round(price * f / 1000) * 1000) };
+};
+const ST = name => ({ type: 'station', name, price: 200 * U });
+const UT = (name, icon) => ({ type: 'utility', name, price: 150 * U, icon });
 export const BOARD = [
-  { type: 'payday', name: '起點・發薪日' },
-  C('基隆', 0, 450000, 'port'),
-  { type: 'deal', name: '機會' },
-  C('台北', 0, 800000, 'tower101'),
-  { type: 'doodad', name: '消費誘惑' },
-  C('新北', 0, 650000, null),
-  { type: 'market', name: '市場消息' },
-  C('桃園', 0, 550000, 'plane'),
-  { type: 'downsize', name: '公司裁員' },
-  C('新竹', 1, 500000, 'chip'),
-  { type: 'deal', name: '機會' },
-  C('苗栗', 1, 300000, null),
-  { type: 'payday', name: '發薪日' },
-  C('台中', 1, 550000, 'opera'),
-  { type: 'charity', name: '愛心捐款' },
-  C('彰化', 1, 350000, 'buddha'),
-  { type: 'nightmarket', name: '逛夜市' },
-  C('雲林', 2, 250000, null),
-  { type: 'deal', name: '機會' },
-  C('嘉義', 2, 300000, 'train'),
-  { type: 'fate', name: '命運' },
-  C('台南', 2, 450000, 'temple'),
-  { type: 'child', name: '寶寶報到' },
-  C('高雄', 2, 500000, 'tower85'),
-  { type: 'invoice', name: '統一發票' },
-  C('屏東', 3, 250000, null),
-  { type: 'deal', name: '機會' },
-  C('台東', 3, 200000, 'balloon'),
-  { type: 'payday', name: '發薪日' },
-  C('花蓮', 3, 300000, 'mountain'),
-  { type: 'fate', name: '命運' },
-  C('宜蘭', 3, 350000, null),
+  { type: 'go', name: '起點' },
+  C('馬祖', 0, 60, null), { type: 'fate', name: '命運' }, C('金門', 0, 60, null),
+  { type: 'tax', name: '所得稅', amount: 200 * U }, ST('花蓮車站'),
+  C('澎湖', 1, 100, null), { type: 'chance', name: '機會' }, C('台東', 1, 100, 'balloon'), C('屏東', 1, 120, null),
+  { type: 'jail', name: '監獄・探監' },
+  C('花蓮', 2, 140, 'mountain'), UT('台電', '⚡'), C('宜蘭', 2, 140, null), C('南投', 2, 160, null),
+  ST('高雄車站'),
+  C('雲林', 3, 180, null), { type: 'fate', name: '命運' }, C('嘉義縣', 3, 180, null), C('嘉義市', 3, 200, 'train'),
+  { type: 'parking', name: '逛夜市' },
+  C('苗栗', 4, 220, null), { type: 'chance', name: '機會' }, C('彰化', 4, 220, 'buddha'), C('新竹縣', 4, 240, null),
+  ST('台中車站'),
+  C('基隆', 5, 260, 'port'), C('台南', 5, 260, 'temple'), UT('自來水', '💧'), C('高雄', 5, 280, 'tower85'),
+  { type: 'gotojail', name: '入獄' },
+  C('新竹市', 6, 300, 'chip'), C('桃園', 6, 300, 'plane'), { type: 'fate', name: '命運' }, C('台中', 6, 320, 'opera'),
+  ST('台北車站'), { type: 'chance', name: '機會' },
+  C('新北', 7, 350, null), { type: 'tax', name: '奢侈稅', amount: 100 * U }, C('台北', 7, 400, 'tower101'),
 ];
 BOARD.forEach((t, i) => { t.i = i; });
-
+export const JAIL = 10;
 export const REGION_TILES = REGIONS.map((_, r) => BOARD.filter(t => t.type === 'city' && t.region === r).map(t => t.i));
+export const STATION_TILES = BOARD.filter(t => t.type === 'station').map(t => t.i);
+export const UTILITY_TILES = BOARD.filter(t => t.type === 'utility').map(t => t.i);
+export const STATION_TOLLS = [25, 50, 100, 200].map(v => v * U);
+export const UTILITY_MULT = [4 * U, 10 * U];   // 骰子點數 × 8,000（一家）／× 2 萬（兩家）
 
 // 蓋房子：走到自己的城市就能加蓋一層。1～4 棟房子，第 5 次蓋成旅館（最高級）
 export const BUILD_COST_RATE = 0.5;
-export const TOLL_MULT = [1, 2, 3.5, 5.5, 8, 13];
-export const RENT_MULT = [1, 1.4, 1.8, 2.3, 2.9, 4];
 export const MAX_LEVEL = 5;
-
-export const CITY_LOAN_DOWN = 0.3;      // 城市貸款頭期 30%
-export const LOAN_RATE = 0.01;          // 貸款每月付 1%
+export const RENT_RATE = 0.45;        // 每月租金（被動收入）= 過路費 × 45%
+export const START_CASH = 1500 * U;   // 起始資金 300 萬
+export const BAIL = 50 * U;           // 保釋金 10 萬
+export const PASSIVE_GOAL = 100 * WAN; // 被動月收入 100 萬
+export const MORTGAGE_RATE = 0.5, UNMORTGAGE_RATE = 0.55;
+export const CITY_LOAN_DOWN = 0.3;
+export const LOAN_RATE = 0.01;          // 銀行借款每月付 1%
 export const LOAN_UNIT = 10000;
 
 export const PROFESSIONS = [
@@ -180,8 +175,8 @@ export const FATES = [
   { kind: 'cash', amount: 300000, text: '長輩留給你一筆遺產 300,000。' },
   { kind: 'cash', amount: 2000, text: '信用卡年度回饋金入帳 2,000。' },
   { kind: 'expense', amount: -1500, text: '開始自己帶便當，每月生活費省下 1,500。' },
-  { kind: 'perProperty', amount: -3000, text: '五月繳房屋稅：每間房地產（城市和投資房產）付 3,000。' },
-  { kind: 'perProperty', amount: -2000, text: '十一月繳地價稅：每間房地產付 2,000。' },
+  { kind: 'perProperty', amount: -20000, text: '五月繳房屋稅：每一筆地產（城市、車站、公用事業）付 2 萬。' },
+  { kind: 'perProperty', amount: -10000, text: '十一月繳地價稅：每一筆地產付 1 萬。' },
   { kind: 'cash', amount: -25000, text: '牙痛去做根管治療加假牙，花了 25,000。' },
   { kind: 'cash', amount: -3600, text: '機車違停被拖吊，拖吊費加罰單共 3,600。' },
   { kind: 'cash', amount: -3000, text: '被測速照相拍到超速，罰款 3,000。' },
@@ -192,9 +187,100 @@ export const FATES = [
   { kind: 'cash', amount: -20000, text: '親戚來借錢，到現在還沒還，損失 20,000。' },
   { kind: 'expense', amount: 1500, text: '物價上漲（通膨），每月生活費增加 1,500。' },
   { kind: 'skip', turns: 1, text: '公司放無薪假，暫停 1 回合。' },
-  { kind: 'moveTo', tile: 23, text: '搭高鐵南下高雄出差，直接移動到高雄。' },
-  { kind: 'moveTo', tile: 3, text: '到台北參加研討會，直接移動到台北。' },
-  { kind: 'moveTo', tile: 0, text: '回公司領薪水！直接移動到起點。' },
+  { kind: 'jailFree', text: '獲得「出獄許可證」，可以保留到需要時使用。' },
+  { kind: 'goJail', text: '被詐騙集團利用當人頭帳戶，直接入獄，不能經過起點領錢。' },
+  { kind: 'cash', amount: 400000, text: '銀行計算錯誤，退還給你 40 萬。' },
+  { kind: 'collectEach', amount: 20000, text: '生日快樂！每位玩家給你 2 萬紅包。' },
+  { kind: 'cash', amount: -200000, text: '住院開刀，自付醫療費 20 萬。' },
+  { kind: 'cash', amount: 200000, text: '儲蓄險到期，領回 20 萬。' },
+  { kind: 'repairs', house: 80000, hotel: 230000, text: '街道整修費：每棟房子付 8 萬，每間旅館付 23 萬。' },
+  { kind: 'moveTo', tile: 29, text: '搭高鐵南下高雄出差，前進到高雄。' },
+  { kind: 'moveTo', tile: 39, text: '到台北參加研討會，前進到台北。' },
+  { kind: 'moveTo', tile: 0, text: '回公司領年終！前進到起點，領取年度現金流。' },
   { kind: 'allExpense', amount: 1000, text: '油價、電價一起漲：所有玩家每月生活費增加 1,000。' },
   { kind: 'allCash', amount: 6000, text: '政府發放普發現金：所有玩家領 6,000！' },
+];
+
+// 機會：大富翁風格的移動與金錢事件，加上股市消息
+export const CHANCES = [
+  { kind: 'moveTo', tile: 0, text: '前進到起點，領取年度現金流。' },
+  { kind: 'moveTo', tile: 39, text: '到台北看跨年煙火，前進到台北。' },
+  { kind: 'moveTo', tile: 34, text: '去台中逛逢甲夜市，前進到台中。' },
+  { kind: 'moveTo', tile: 11, text: '去太魯閣健行，前進到花蓮。' },
+  { kind: 'moveTo', tile: 25, text: '搭高鐵到台中車站。' },
+  { kind: 'nearestStation', text: '趕高鐵！前進到最近的車站，有主人的話付兩倍過路費。' },
+  { kind: 'back', steps: 3, text: '忘了帶錢包，退後 3 格。' },
+  { kind: 'goJail', text: '酒駕被警察攔下，直接入獄，不能經過起點領錢。' },
+  { kind: 'jailFree', text: '獲得「出獄許可證」，可以保留到需要時使用。' },
+  { kind: 'repairs', house: 50000, hotel: 200000, text: '房屋大整修：每棟房子付 5 萬，每間旅館付 20 萬。' },
+  { kind: 'cash', amount: 100000, text: '銀行配發股利 10 萬。' },
+  { kind: 'cash', amount: -30000, text: '闖紅燈加上沒繳罰單，被罰 3 萬。' },
+  { kind: 'payEach', amount: 100000, text: '當選社區主委，請大家吃飯：付每位玩家 10 萬。' },
+  { kind: 'cash', amount: 300000, text: '房屋貸款保證金退回 30 萬。' },
+  { kind: 'stockMove', stock: 'FMS', pct: 0.35, text: '福爾摩沙晶圓 AI 訂單爆量，股價大漲 35%！' },
+  { kind: 'stockMove', stock: 'PNB', pct: 2.0, text: '鳳梨生技新藥獲准上市，股價飆漲 200%！' },
+  { kind: 'stockMove', stock: 'all', pct: -0.25, text: '國際股災！所有股票下跌 25%。' },
+  { kind: 'stockMove', stock: 'all', pct: 0.2, text: '台股創新高！所有股票上漲 20%。' },
+  { kind: 'typhoon', cost: 20000, text: '颱風來襲！每位玩家每一筆地產要付修繕費 2 萬。' },
+];
+
+// ===== 投資機會（混在「機會」牌裡）：可以選擇投不投，結果有成功也有失敗 =====
+// p：成功機率；win / lose：結果。cashflow = 之後每月被動收入，payout = 一次拿回的錢，extra = 額外支出（負數）
+// asset：成功後變成什麼資產（re 房地產、biz 生意、paper 金融商品）
+const W = WAN;
+export const INVESTMENTS = [
+  { name: '夜市雞排攤', cost: 30 * W, risk: '中', p: 0.7, asset: 'biz', text: '老闆退休，要頂讓人潮不錯的雞排攤。',
+    win: { cashflow: 1.5 * W, text: '排隊人潮不斷，每月穩定淨賺 1.5 萬！' }, lose: { payout: 8 * W, text: '房東收回攤位，設備賣掉只拿回 8 萬。' },
+    lesson: '小生意的關鍵是地點和人流，還有租約保障。' },
+  { name: '手搖飲加盟', cost: 80 * W, risk: '中高', p: 0.45, asset: 'biz', text: '熱門手搖飲品牌開放加盟，總部說一年回本。',
+    win: { cashflow: 4 * W, text: '開在學校旁，生意很好，每月淨賺 4 萬。' }, lose: { payout: 15 * W, text: '同一條街開了 5 家飲料店，撐了半年收掉，設備賣掉拿回 15 萬。' },
+    lesson: '加盟前要先調查商圈是否飽和，總部說的回本時間只是參考。' },
+  { name: '學區小套房', cost: 150 * W, risk: '低', p: 0.85, asset: 're', text: '大學旁的小套房，頭期款 150 萬，租金扣掉房貸還有剩。',
+    win: { cashflow: 2 * W, text: '學生租客穩定，扣掉房貸每月淨收 2 萬。' }, lose: { cashflow: 0.8 * W, extra: -20 * W, text: '遇到惡房客半年沒繳租還打官司，損失 20 萬，之後每月只剩 0.8 萬。' },
+    lesson: '房地產是穩定的被動收入，但要慎選房客、簽好租約。' },
+  { name: '高股息 ETF', cost: 100 * W, risk: '低', p: 0.9, asset: 'paper', text: '定期定額買進高股息 ETF 100 萬。',
+    win: { cashflow: 0.5 * W, text: '每季配息，平均每月有 5,000 元股息入帳。' }, lose: { cashflow: 0.3 * W, text: '遇到股災股價下跌，配息也變少，每月只剩 3,000。' },
+    lesson: 'ETF 分散風險、報酬穩定但不高，適合長期持有。' },
+  { name: '朋友的新創公司', cost: 50 * W, risk: '極高', p: 0.15, asset: 'paper', text: '大學同學創業做 App，邀你當天使投資人。',
+    win: { payout: 400 * W, text: '公司被大企業收購！你的股份賣了 400 萬！' }, lose: { payout: 0, text: '燒完資金找不到下一輪投資，公司倒閉，血本無歸。' },
+    lesson: '新創十家有九家會失敗，只能拿「賠光也不影響生活」的錢來投。' },
+  { name: '虛擬貨幣', cost: 50 * W, risk: '極高', p: 0.3, asset: 'paper', text: '網紅推薦的新幣，聽說會漲十倍。',
+    win: { payout: 130 * W, text: '剛好遇到幣圈大漲，賣掉拿回 130 萬！' }, lose: { payout: 0, text: '交易所捲款跑路，錢全部拿不回來。' },
+    lesson: '虛擬貨幣波動極大，而且不產生現金流，不是被動收入。' },
+  { name: '屋頂太陽能板', cost: 120 * W, risk: '低', p: 0.92, asset: 'biz', text: '在老家屋頂裝太陽能板，賣電給台電 20 年。',
+    win: { cashflow: 1.1 * W, text: '日照充足，每月賣電收入 1.1 萬。' }, lose: { cashflow: 0.8 * W, extra: -30 * W, text: '颱風吹壞面板，修理花 30 萬，之後每月 0.8 萬。' },
+    lesson: '綠能收入穩定，但要算進維修和保險成本。' },
+  { name: '市區停車位', cost: 200 * W, risk: '低', p: 0.88, asset: 're', text: '捷運站旁的平面車位出售。',
+    win: { cashflow: 0.9 * W, text: '出租給上班族，每月租金 9,000。' }, lose: { cashflow: 0.3 * W, text: '附近蓋了大型停車場，車位租不出去，只能降價到 3,000。' },
+    lesson: '停車位管理簡單，但報酬率不高，要注意周邊開發。' },
+  { name: '自助洗衣店', cost: 250 * W, risk: '中', p: 0.7, asset: 'biz', text: '在租屋族多的社區開一間自助洗衣店。',
+    win: { cashflow: 6 * W, text: '社區住戶天天來，每月淨賺 6 萬，幾乎不用顧店。' }, lose: { cashflow: 1 * W, text: '機器常故障、附近又開了一家，每月只剩 1 萬。' },
+    lesson: '自助型生意不用親自顧店，是很好的被動收入，但要選對地點。' },
+  { name: '花蓮民宿', cost: 400 * W, risk: '中高', p: 0.6, asset: 're', text: '頂下一間海景民宿。',
+    win: { cashflow: 11 * W, text: '觀光客多，網路評價好，每月淨賺 11 萬！' }, lose: { cashflow: 2 * W, text: '遇到地震後觀光客大減，每月只剩 2 萬。' },
+    lesson: '觀光業收入高但受天災、疫情影響大，要有備用金。' },
+  { name: '老屋翻新出租', cost: 300 * W, risk: '中', p: 0.75, asset: 're', text: '買下老公寓重新裝潢，隔成套房出租。',
+    win: { cashflow: 7 * W, text: '裝潢漂亮很快租滿，每月淨收 7 萬。' }, lose: { cashflow: 7 * W, extra: -80 * W, text: '施工發現漏水和管線問題，多花了 80 萬，好在之後每月還是有 7 萬。' },
+    lesson: '翻新物件要預留預算，買之前請專業的人看屋。' },
+  { name: '保證月息 3% 的投資', cost: 100 * W, risk: '？', p: 0, scam: true, asset: 'paper', text: '朋友介紹：「保證每月配息 3%，穩賺不賠！」',
+    win: { payout: 0, text: '' }, lose: { payout: 0, text: '這是龐氏騙局！前兩個月有拿到利息，之後公司人去樓空，100 萬全部被騙走。' },
+    lesson: '「保證高報酬、穩賺不賠」就是詐騙的特徵，遇到請撥 165 反詐騙專線。' },
+  { name: '便利商店加盟', cost: 500 * W, risk: '中', p: 0.72, asset: 'biz', text: '大型超商開放加盟，總部提供培訓。',
+    win: { cashflow: 13 * W, text: '開在住宅區，來客穩定，每月淨賺 13 萬。' }, lose: { cashflow: 3 * W, text: '對面開了另一家超商，搶走一半客人，每月只剩 3 萬。' },
+    lesson: '加盟品牌風險較低，但競爭者出現時獲利會大幅下降。' },
+  { name: '商辦樓層出租', cost: 800 * W, risk: '低', p: 0.85, asset: 're', text: '頭期 800 萬買下市中心辦公樓層。',
+    win: { cashflow: 22 * W, text: '租給科技公司，簽了五年約，每月淨收 22 萬！' }, lose: { cashflow: 9 * W, text: '前租客退租空了半年，新租客壓低租金，每月 9 萬。' },
+    lesson: '商用不動產金額大、租金高，長租約是穩定收入的保障。' },
+  { name: '黃金存摺', cost: 100 * W, risk: '中', p: 0.6, asset: 'paper', text: '把 100 萬換成黃金存起來。',
+    win: { payout: 125 * W, text: '金價上漲，賣出拿回 125 萬。' }, lose: { payout: 88 * W, text: '金價下跌，賣出只拿回 88 萬。' },
+    lesson: '黃金可以保值，但不會每月生錢，所以不是被動收入。' },
+  { name: '夾娃娃機台', cost: 20 * W, risk: '中高', p: 0.5, asset: 'biz', text: '在夾娃娃機店承租兩台機台。',
+    win: { cashflow: 0.8 * W, text: '補貨勤快、商品吸引人，每月淨賺 8,000。' }, lose: { payout: 4 * W, text: '機台被破壞又沒人夾，收掉只拿回 4 萬。' },
+    lesson: '門檻低的生意競爭也多，要花心思經營才賺得到。' },
+  { name: '共享充電站', cost: 60 * W, risk: '高', p: 0.4, asset: 'biz', text: '在商圈布點共享行動電源。',
+    win: { cashflow: 2.5 * W, text: '借用率高，每月分潤 2.5 萬。' }, lose: { payout: 0, text: '平台公司經營不善倒閉，機台都拿不回來。' },
+    lesson: '跟著平台做生意，平台倒了你也跟著倒，要分散風險。' },
+  { name: '連鎖早餐店', cost: 150 * W, risk: '中', p: 0.68, asset: 'biz', text: '頂讓一間經營十年的早餐店。',
+    win: { cashflow: 4.5 * W, text: '熟客很多，請店長顧店，每月淨賺 4.5 萬。' }, lose: { cashflow: 1 * W, text: '老店長離職，品質下降客人流失，每月只剩 1 萬。' },
+    lesson: '買下生意也要留住關鍵人才，系統比老闆更重要。' },
 ];

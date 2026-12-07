@@ -128,8 +128,8 @@ h1,h2,h3{margin:0;line-height:1.1}
 
 /* 右邊：自己的財務報表（固定）；左邊：遊戲紀錄（固定） */
 .mypanel,.logpanel{position:absolute;top:calc(max(8px,env(safe-area-inset-top)) + 128px);background:rgba(246,239,220,.97);border-radius:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
-.mypanel{right:8px;bottom:8px;width:380px}
-.logpanel{left:8px;bottom:8px;width:290px;background:rgba(42,32,24,.88);color:#f6efdc}
+.mypanel{right:8px;bottom:8px;width:340px}
+.logpanel{left:8px;bottom:8px;width:260px;background:rgba(42,32,24,.88);color:#f6efdc}
 .mypanel header,.logpanel header{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:2px solid var(--line)}
 .logpanel header{border-color:rgba(255,255,255,.15)}
 .mypanel header h3,.logpanel header h3{font-size:17px}
@@ -139,8 +139,8 @@ h1,h2,h3{margin:0;line-height:1.1}
 .mysum{display:none}
 @media(min-width:900px){
   .feed{display:none}
-  .dock{left:306px;right:396px}
-  .sheet{right:396px;top:calc(max(8px,env(safe-area-inset-top)) + 128px);bottom:150px}
+  .dock{left:276px;right:356px}
+  .sheet{right:356px;top:calc(max(8px,env(safe-area-inset-top)) + 128px);bottom:150px}
   .players{padding-right:130px}
   .topright{top:max(8px,env(safe-area-inset-top))}
   .tabs button[data-tab="report"]{display:none}

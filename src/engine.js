@@ -1,12 +1,15 @@
 // 遊戲規則引擎：純邏輯，不碰畫面與網路。房主（或單機）呼叫 applyAction 推進遊戲。
 import {
-  BOARD, REGIONS, REGION_TILES, PROFESSIONS, STOCKS, LOT, SMALL_DEALS, BIG_DEALS, DOODADS, MARKETS, FATES,
-  BUILD_COST_RATE, TOLL_MULT, RENT_MULT, MAX_LEVEL, CITY_LOAN_DOWN, LOAN_RATE, LOAN_UNIT,
+  BOARD, REGIONS, REGION_TILES, PROFESSIONS, STOCKS, LOT, SMALL_DEALS, BIG_DEALS, DOODADS, MARKETS, FATES, CHANCES, INVESTMENTS,
+  BUILD_COST_RATE, MAX_LEVEL, LOAN_RATE, LOAN_UNIT, STATION_TILES, UTILITY_TILES, STATION_TOLLS, UTILITY_MULT,
+  RENT_RATE, START_CASH, BAIL, PASSIVE_GOAL, MORTGAGE_RATE, UNMORTGAGE_RATE, JAIL, WAN,
 } from './data.js';
 
+// 機會牌 = 大富翁事件 + 投資機會（約一半）
+export const CHANCE_DECK = [...CHANCES, ...INVESTMENTS.map(x => ({ ...x, kind: 'invest' }))];
 export const PLAYER_COLORS = ['#d23b3b', '#2b6cb0', '#2f9e55', '#e0a21e', '#8a4fc9', '#e0607e'];
 export const STOCK_BY_ID = Object.fromEntries(STOCKS.map(s => [s.id, s]));
-const MAX_ROUNDS = 150;
+const MAX_ROUNDS = 200;
 
 // ---------- 亂數（存在 state 裡，房主與重播一致） ----------
 function rand(s) {
@@ -32,24 +35,31 @@ export const fmt = n => (n < 0 ? '-' : '') + '$' + Math.abs(Math.round(n)).toLoc
 export const wan = n => { const v = n / 10000; return (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + ' 萬'; };
 
 export function ownsRegion(s, pi, region) {
-  return REGION_TILES[region].every(t => s.cities[t] && s.cities[t].owner === pi);
+  return region != null && REGION_TILES[region].every(t => s.cities[t] && s.cities[t].owner === pi);
 }
+const ownerCount = (s, tiles, owner) => tiles.filter(t => s.cities[t] && s.cities[t].owner === owner).length;
+// 過路費（每次停留）；dice 只有公用事業需要
+export function cityToll(s, i, dice = 7) {
+  const t = BOARD[i]; const c = s.cities[i];
+  if (c && c.mortgaged) return 0;
+  if (t.type === 'station') return STATION_TOLLS[Math.max(0, ownerCount(s, STATION_TILES, c ? c.owner : -1) - 1)];
+  if (t.type === 'utility') return dice * UTILITY_MULT[Math.max(0, ownerCount(s, UTILITY_TILES, c ? c.owner : -1) - 1)];
+  const lv = c ? c.level : 0;
+  return lv === 0 && c && ownsRegion(s, c.owner, t.region) ? t.tolls[0] * 2 : t.tolls[lv];
+}
+// 每月租金（被動收入）= 過路費 × 5%
 export function cityRent(s, i) {
-  const c = s.cities[i]; return Math.round(BOARD[i].rent * RENT_MULT[c ? c.level : 0]);
-}
-export function cityToll(s, i) {
-  const c = s.cities[i]; if (!c) return BOARD[i].toll;
-  const mult = c.level === 0 ? (ownsRegion(s, c.owner, BOARD[i].region) ? 2 : 1) : TOLL_MULT[c.level];
-  return Math.round(BOARD[i].toll * mult);
+  const c = s.cities[i]; if (!c || c.mortgaged) return 0;
+  return Math.round(cityToll(s, i) * RENT_RATE / 100) * 100;
 }
 export const buildCost = i => Math.round(BOARD[i].price * BUILD_COST_RATE);
-export function cityValue(s, i) { const c = s.cities[i]; return BOARD[i].price + (c ? c.level * buildCost(i) : 0); }
+export function cityValue(s, i) { const c = s.cities[i]; if (c && c.mortgaged) return Math.round(BOARD[i].price * MORTGAGE_RATE); return BOARD[i].price + (c ? c.level * buildCost(i) : 0); }
 export const ownedCities = (s, pi) => Object.keys(s.cities).map(Number).filter(i => s.cities[i].owner === pi);
 
 export function incomeBreakdown(s, pi) {
   const p = s.players[pi];
   const items = [];
-  for (const i of ownedCities(s, pi)) items.push({ name: BOARD[i].name + '（城市租金）', v: cityRent(s, i) });
+  for (const i of ownedCities(s, pi)) { const r = cityRent(s, i); if (r) items.push({ name: BOARD[i].name + '（租金）', v: r }); }
   for (const a of p.assets) items.push({ name: a.name, v: a.cashflow });
   for (const st of STOCKS) {
     const sh = p.stocks[st.id] || 0;
@@ -101,10 +111,11 @@ export function balanceSheet(s, pi) {
   const p = s.players[pi];
   const cities = ownedCities(s, pi).map(i => {
     const c = s.cities[i];
-    return { tile: i, name: BOARD[i].name, region: BOARD[i].region, level: c.level, value: cityValue(s, i), loan: c.loan, rent: cityRent(s, i), toll: cityToll(s, i) };
+    return { tile: i, type: BOARD[i].type, name: BOARD[i].name, region: BOARD[i].region, level: c.level, mortgaged: !!c.mortgaged, value: cityValue(s, i), loan: c.loan || 0, rent: cityRent(s, i), toll: cityToll(s, i) };
   });
   const houses = cities.reduce((t, c) => t + (c.level < MAX_LEVEL ? c.level : 0), 0);
   const hotels = cities.filter(c => c.level >= MAX_LEVEL).length;
+  const mortgages = cities.filter(c => c.mortgaged).reduce((t, c) => t + Math.round(BOARD[c.tile].price * MORTGAGE_RATE), 0);
   const cityTotal = cities.reduce((t, c) => t + c.value, 0);
   const deals = p.assets.map(a => ({ ...a }));
   const dealTotal = deals.reduce((t, a) => t + a.cost, 0);
@@ -119,7 +130,7 @@ export function balanceSheet(s, pi) {
     { name: '汽車', value: p.carValue, loan: p.carLoan },
   ];
   return {
-    cash: p.cash, cities, houses, hotels, cityTotal, deals, dealTotal, stocks, stockTotal, assetTotal,
+    cash: p.cash, cities, houses, hotels, cityTotal, mortgages, deals, dealTotal, stocks, stockTotal, assetTotal,
     liabilities: investLiab, liabTotal, net: assetTotal - liabTotal, personal,
     income: [{ name: '薪水', v: p.salary }, ...incomeBreakdown(s, pi)], passive: passiveIncome(s, pi),
     expenses: expenseBreakdown(s, pi), expenseTotal: totalExpenses(s, pi), cashflow: cashflow(s, pi),
@@ -131,7 +142,7 @@ export const loanCapacity = (s, pi) => Math.max(0, Math.floor(cashflow(s, pi) / 
 // seats: [{name, ai:false|'easy'|'normal'|'hard', uid}]
 export function createGame(settings, seats, seed = Date.now(), now = Date.now()) {
   const s = {
-    v: 1, rng: seed | 0, settings: { winMode: 'freedom', target: 10000000, minutes: 60, ...settings },
+    v: 2, rng: seed | 0, settings: { winMode: 'freedom', target: 30000000, minutes: 60, passiveGoal: PASSIVE_GOAL, ...settings },
     players: [], cities: {}, stocks: {}, decks: {}, cur: 0, phase: 'roll', pending: null,
     round: 1, turnActs: 0, seq: 0, fx: [], log: [], winner: null, startedAt: now,
   };
@@ -141,13 +152,14 @@ export function createGame(settings, seats, seed = Date.now(), now = Date.now())
   s.decks.doodad = { order: shuffle(s, DOODADS.length), i: 0 };
   s.decks.market = { order: shuffle(s, MARKETS.length), i: 0 };
   s.decks.fate = { order: shuffle(s, FATES.length), i: 0 };
+  s.decks.chance = { order: shuffle(s, CHANCE_DECK.length), i: 0 };
   s.decks.role = { order: shuffle(s, PROFESSIONS.length), i: 0 };
   seats.forEach((seat, idx) => {
     s.players.push({
       name: seat.name, uid: seat.uid || null, ai: seat.ai || false, color: PLAYER_COLORS[idx],
       prof: null, profName: '尚未抽職業', salary: 0, tax: 0, homeLoanPay: 0, carPay: 0, cardPay: 0, otherExp: 0, childExp: 0,
       homeLoan: 0, carLoan: 0, cardDebt: 0, bankLoan: 0, children: 0, cash: 0, pos: 0, skip: 0, charity: 0,
-      assets: [], stocks: {}, out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0,
+      assets: [], stocks: {}, out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0, jail: 0, jailFree: 0,
     });
   });
   if (seats.every(x => x.prof)) {
@@ -166,11 +178,11 @@ function assignProf(s, pi, pr) {
     cardPay: pr.cardPay, otherExp: pr.otherExp, childExp: pr.childExp, homeLoan: pr.homeLoan, carLoan: pr.carLoan,
     cardDebt: pr.cardDebt, homeValue: Math.round(pr.homeLoan * 1.25), carValue: Math.round(pr.carLoan * 1.1),
   });
-  p.cash = pr.savings + cashflow(s, pi);
+  p.cash = START_CASH + pr.savings;
 }
 function startPlay(s, now) {
   s.phase = 'roll'; s.cur = 0; s.pending = null; s.startedAt = now;
-  log(s, '遊戲開始！每個人都領到了第一個月的薪水。');
+  log(s, `遊戲開始！每個人都有起始資金 ${wan(START_CASH)} 加上自己的存款。`);
 }
 
 function log(s, text, p = null) { s.log.push({ t: text, p, r: s.round }); if (s.log.length > 80) s.log.shift(); }
@@ -215,7 +227,7 @@ export function maxRaise(s, pi) {
   const p = s.players[pi];
   let v = stockValue(s, pi) + loanCapacity(s, pi);
   for (const a of p.assets) v += Math.max(0, assetSaleValue(s, pi, a));
-  for (const i of ownedCities(s, pi)) v += Math.max(0, citySaleValue(s, i));
+  for (const i of ownedCities(s, pi)) { const c = s.cities[i]; v += c.level * Math.round(buildCost(i) / 2) + (c.mortgaged ? 0 : Math.round(BOARD[i].price * MORTGAGE_RATE)); }
   return v;
 }
 function liquidateOne(s, pi) {
@@ -229,7 +241,10 @@ function liquidateOne(s, pi) {
     p.cash += v; log(s, `${p.name}：被迫把「${a.name}」賤賣給銀行，拿回 ${fmt(v)}`, pi); return true;
   }
   const cs = ownedCities(s, pi);
-  if (cs.length) { sellCityToBank(s, pi, cs[0], true); return true; }
+  const built = cs.find(i => s.cities[i].level);
+  if (built != null) { const c = s.cities[built]; const v = Math.round(buildCost(built) / 2); c.level--; p.cash += v; log(s, `${p.name}：被迫賣掉${BOARD[built].name}的一棟房子，拿回 ${fmt(v)}`, pi); return true; }
+  const free = cs.find(i => !s.cities[i].mortgaged);
+  if (free != null) { s.cities[free].mortgaged = true; const v = Math.round(BOARD[free].price * MORTGAGE_RATE); p.cash += v; log(s, `${p.name}：被迫抵押${BOARD[free].name}，拿到 ${fmt(v)}`, pi); return true; }
   return false;
 }
 function sellCityToBank(s, pi, i, forced) {
@@ -248,11 +263,12 @@ function bankrupt(s, pi) {
 }
 
 // ---------- 發薪日、股價 ----------
+// 經過起點：領一年的現金流（每月現金流 × 12）
 function payday(s, pi) {
-  const cf = cashflow(s, pi);
+  const cf = cashflow(s, pi) * 12;
   const p = s.players[pi];
-  if (cf >= 0) { p.cash += cf; fx(s, { t: 'cash', p: pi, d: cf }); log(s, `💰 ${p.name}：發薪日，現金流入 ${fmt(cf)}`, pi); }
-  else { log(s, `⚠️ ${p.name}：發薪日，現金流是負的 ${fmt(cf)}`, pi); forcePay(s, pi, -cf); }
+  if (cf >= 0) { p.cash += cf; fx(s, { t: 'cash', p: pi, d: cf }); log(s, `💰 ${p.name}：經過起點，領到一年的現金流 ${fmt(cf)}`, pi); }
+  else { log(s, `⚠️ ${p.name}：經過起點，一年的現金流是負的 ${fmt(cf)}`, pi); forcePay(s, pi, -cf); }
 }
 function driftStocks(s) {
   for (const st of STOCKS) {
@@ -272,8 +288,8 @@ function setWinner(s, pi, reason) {
 function checkWin(s) {
   if (s.phase === 'over') return;
   s.players.forEach((p, i) => {
-    if (!p.out && !p.free && passiveIncome(s, i) > totalExpenses(s, i)) {
-      p.free = true; log(s, `🎉 ${p.name}：被動收入超過總支出，達成財務自由！`, i); fx(s, { t: 'free', p: i });
+    if (!p.out && p.prof && !p.free && passiveIncome(s, i) > totalExpenses(s, i)) {
+      p.free = true; log(s, `🎉 ${p.name}：被動收入超過每月總支出，擺脫老鼠賽跑！`, i); fx(s, { t: 'free', p: i });
     }
   });
   const act = actives(s);
@@ -281,8 +297,8 @@ function checkWin(s) {
   if (act.length === 0) return setWinner(s, 0, '');
   const st = s.settings;
   if (st.winMode === 'freedom') {
-    const f = act.find(i => s.players[i].free);
-    if (f != null) return setWinner(s, f, '最先擺脫老鼠賽跑，達成財務自由！');
+    const f = act.find(i => passiveIncome(s, i) >= st.passiveGoal);
+    if (f != null) return setWinner(s, f, `被動月收入最先達到 ${wan(st.passiveGoal)}！富爸爸模式即將開放。`);
   }
   if (st.winMode === 'netWorth') {
     const w = act.find(i => netWorth(s, i) >= st.target);
@@ -316,68 +332,85 @@ function onNewRound(s, now) {
   if (s.round > MAX_ROUNDS) { const w = richest(s); setWinner(s, w, `已達 ${MAX_ROUNDS} 回合上限，總資產最高。`); }
 }
 
-function land(s, pi) {
+function goToJail(s, pi) {
+  const p = s.players[pi];
+  fx(s, { t: 'move', p: pi, from: p.pos, to: JAIL, steps: 0, jump: true });
+  p.pos = JAIL; p.jail = 1; s.phase = 'action'; s.pending = null;
+  log(s, `🚔 ${p.name}：入獄！下回合可以付保釋金 ${fmt(BAIL)}、用出獄許可證，或擲出相同點數出獄`, pi);
+}
+function land(s, pi, dice = 7, tollMult = 1) {
   const p = s.players[pi]; const t = BOARD[p.pos];
   s.phase = 'action';
   switch (t.type) {
-    case 'city': {
+    case 'city': case 'station': case 'utility': {
       const c = s.cities[t.i];
       if (!c) { s.phase = 'decide'; s.pending = { kind: 'buyCity', tile: t.i }; }
       else if (c.owner !== pi) {
-        const toll = cityToll(s, t.i);
+        if (c.mortgaged) { log(s, `${p.name}：走到 ${name(s, c.owner)} 抵押中的${t.name}，不用付過路費`, pi); break; }
+        const toll = cityToll(s, t.i, dice) * tollMult;
         log(s, `🚶 ${p.name}：走到 ${name(s, c.owner)} 的${t.name}，付過路費 ${fmt(toll)} 給 ${name(s, c.owner)}`, pi);
         forcePay(s, pi, toll, c.owner);
-      } else if (c.level < MAX_LEVEL) {
+      } else if (t.type === 'city' && !c.mortgaged && c.level < MAX_LEVEL) {
         s.phase = 'decide'; s.pending = { kind: 'build', tile: t.i };
-      } else log(s, `${p.name}：回到自己的${t.name}旅館`, pi);
+      } else log(s, `${p.name}：回到自己的${t.name}`, pi);
       break;
     }
-    case 'deal': s.phase = 'decide'; s.pending = { kind: 'dealSize' }; break;
-    case 'doodad': {
-      let card = draw(s, 'doodad', DOODADS);
-      if (card.needChild && !p.children) card = DOODADS[0];
-      log(s, `🛍️ ${p.name}：抽到消費誘惑「${card.name}」${fmt(card.cost)}`, pi);
-      fx(s, { t: 'card', deck: 'doodad', text: card.name });
-      if (card.installment) { s.phase = 'decide'; s.pending = { kind: 'doodad', card }; }
-      else { s.phase = 'card'; s.pending = { kind: 'doodad', card }; }
-      break;
+    case 'tax': log(s, `🧾 ${p.name}：繳${t.name} ${fmt(t.amount)}`, pi); forcePay(s, pi, t.amount); break;
+    case 'chance': case 'fate': {
+      const deck = t.type === 'chance' ? CHANCE_DECK : FATES;
+      const card = { ...draw(s, t.type, deck) };
+      log(s, card.kind === 'invest' ? `💡 ${p.name}：抽到投資機會「${card.name}」，要投入 ${fmt(card.cost)}` : `${t.type === 'chance' ? '❓' : '🎴'} ${p.name}：抽到${t.name}「${card.text}」`, pi);
+      fx(s, { t: 'card', deck: t.type, text: card.text });
+      s.phase = 'card'; s.pending = { kind: t.type, card }; break;
     }
-    case 'market': {
-      const card = { ...draw(s, 'market', MARKETS) };
-      if (card.kind === 'cityOffer') { card.region = randInt(s, 0, 3); card.text = card.text.replace('{region}', REGIONS[card.region].name); }
-      log(s, `📰 ${p.name}：抽到市場消息「${card.text}」`, pi);
-      fx(s, { t: 'card', deck: 'market', text: card.text });
-      s.phase = 'card'; s.pending = { kind: 'market', card }; break;
-    }
-    case 'fate': {
-      const card = draw(s, 'fate', FATES);
-      log(s, `🎴 ${p.name}：抽到命運「${card.text}」`, pi);
-      fx(s, { t: 'card', deck: 'fate', text: card.text });
-      s.phase = 'card'; s.pending = { kind: 'fate', card }; break;
-    }
-    case 'charity': s.phase = 'decide'; s.pending = { kind: 'charity', amount: Math.round((p.salary + passiveIncome(s, pi)) * 0.1) }; break;
-    case 'child':
-      if (p.children < 3) { p.children++; log(s, `👶 ${p.name}：家裡多了一個寶寶！每月支出增加 ${fmt(p.childExp)}`, pi); }
-      else log(s, `${p.name}：已經有三個小孩了，沒有變化`, pi);
-      break;
-    case 'downsize': {
-      const e = totalExpenses(s, pi);
-      log(s, `📉 ${p.name}：被公司裁員！先付一個月支出 ${fmt(e)}，暫停 2 回合`, pi);
-      p.skip = 2; forcePay(s, pi, e); break;
-    }
-    case 'nightmarket': {
-      const c = randInt(s, 3, 30) * 100;
-      log(s, `🍢 ${p.name}：逛夜市吃吃喝喝，花了 ${fmt(c)}`, pi); forcePay(s, pi, c); break;
-    }
-    case 'invoice': {
-      const r = rand(s);
-      const prize = r < 0.001 ? 2000000 : r < 0.01 ? 200000 : r < 0.05 ? 10000 : r < 0.15 ? 1000 : r < 0.4 ? 200 : 0;
-      if (prize) { p.cash += prize; fx(s, { t: 'cash', p: pi, d: prize }); }
-      log(s, prize ? `🧾 ${p.name} 對中統一發票 ${fmt(prize)}！` : `🧾 ${p.name} 對了發票，可惜沒中`, pi);
-      break;
-    }
-    case 'payday': break; // 已在移動時發放
+    case 'gotojail': goToJail(s, pi); break;
+    case 'jail': log(s, `${p.name}：到監獄探監`, pi); break;
+    case 'parking': log(s, `🍢 ${p.name}：逛夜市休息一下`, pi); break;
+    case 'go': break;
   }
+}
+
+function moveForward(s, pi, steps) {
+  const p = s.players[pi]; const from = p.pos;
+  for (let k = 0; k < steps; k++) { p.pos = (p.pos + 1) % BOARD.length; if (p.pos === 0) payday(s, pi); }
+  fx(s, { t: 'move', p: pi, from, to: p.pos, steps });
+}
+
+function applyCard(s, pi, card) {
+  const p = s.players[pi];
+  const gain = v => { if (v >= 0) { p.cash += v; fx(s, { t: 'cash', p: pi, d: v }); } else forcePay(s, pi, -v); };
+  switch (card.kind) {
+    case 'invest': s.phase = 'decide'; s.pending = { kind: 'invest', card }; return;
+    case 'jailFree': p.jailFree++; return;
+    case 'goJail': goToJail(s, pi); return;
+    case 'back': {
+      const from = p.pos; p.pos = (p.pos - card.steps + BOARD.length) % BOARD.length;
+      fx(s, { t: 'move', p: pi, from, to: p.pos, steps: 0, jump: true }); land(s, pi); return;
+    }
+    case 'moveTo': {
+      const steps = (card.tile - p.pos + BOARD.length) % BOARD.length || BOARD.length;
+      moveForward(s, pi, steps); s.fx[s.fx.length - 1].jump = true; land(s, pi); return;
+    }
+    case 'nearestStation': {
+      let k = 1; while (BOARD[(p.pos + k) % BOARD.length].type !== 'station') k++;
+      moveForward(s, pi, k); s.fx[s.fx.length - 1].jump = true; land(s, pi, 7, 2); return;
+    }
+    case 'repairs': {
+      let n = 0, h = 0; for (const i of ownedCities(s, pi)) { const c = s.cities[i]; if (c.level >= MAX_LEVEL) h++; else n += c.level; }
+      const cost = n * card.house + h * card.hotel;
+      log(s, cost ? `🔧 ${p.name}：${n} 棟房子、${h} 間旅館，共付 ${fmt(cost)}` : `${p.name}：沒有房子，不用付`, pi);
+      if (cost) forcePay(s, pi, cost); return;
+    }
+    case 'payEach': s.players.forEach((q, qi) => { if (qi !== pi && !q.out) forcePay(s, pi, card.amount, qi); }); return;
+    case 'collectEach': s.players.forEach((q, qi) => { if (qi !== pi && !q.out) forcePay(s, qi, card.amount, pi); }); return;
+    case 'stockMove': {
+      const ids = card.stock === 'all' ? STOCKS.map(x => x.id) : [card.stock];
+      for (const id of ids) s.stocks[id] = Math.max(1, Math.round(s.stocks[id] * (1 + card.pct))); return;
+    }
+    case 'typhoon': s.players.forEach((q, qi) => { const n = ownedCities(s, qi).length; if (!q.out && n) forcePay(s, qi, n * card.cost); }); return;
+    case 'perProperty': { const n = ownedCities(s, pi).length; if (n) gain(card.amount * n); else log(s, `${p.name}：沒有地產，不用繳`, pi); return; }
+  }
+  fate(s, pi, card);
 }
 
 function fate(s, pi, card) {
@@ -455,7 +488,7 @@ export function applyAction(s, pi, a, now = Date.now()) {
   return null;
 }
 
-const OPTIONAL = new Set(['buyStock', 'sellStock', 'loan', 'repay', 'build', 'sellCity', 'sellAsset']);
+const OPTIONAL = new Set(['buyStock', 'sellStock', 'loan', 'repay', 'build', 'sellCity', 'sellAsset', 'mortgage', 'unmortgage', 'sellHouse']);
 
 function doAction(s, pi, p, a, now) {
   if (OPTIONAL.has(a.type)) {
@@ -478,8 +511,9 @@ function doAction(s, pi, p, a, now) {
       const pd = s.pending; s.pending = null; s.phase = 'action';
       if (pd.kind === 'role') {
         if (pi + 1 < s.players.length) { s.cur = pi + 1; s.phase = 'role'; } else startPlay(s, now);
-      } else if (pd.kind === 'fate') fate(s, pi, pd.card);
+      } else if (pd.kind === 'fate' || pd.kind === 'chance') applyCard(s, pi, pd.card);
       else if (pd.kind === 'market') market(s, pi, pd.card);
+      else if (pd.kind === 'investResult') { /* 已生效 */ }
       else if (pd.kind === 'doodad') { log(s, `🛍️ ${p.name}：付了 ${fmt(pd.card.cost)} ${pd.card.name}`, pi); forcePay(s, pi, pd.card.cost); }
       return null;
     }
@@ -487,24 +521,26 @@ function doAction(s, pi, p, a, now) {
       if (p.cash >= 0) return '你沒有欠款';
       if (s.phase === 'decide') return '請先做完決定';
       bankrupt(s, pi); nextTurn(s, now); return null;
+    case 'payBail': case 'useJailCard': {
+      if (s.phase !== 'roll' || !p.jail) return '你不在監獄裡';
+      if (a.type === 'useJailCard') { if (!p.jailFree) return '你沒有出獄許可證'; p.jailFree--; log(s, `🔓 ${p.name}：使用出獄許可證出獄`, pi); }
+      else { if (!spend(s, pi, BAIL)) return '錢不夠付保釋金'; log(s, `🔓 ${p.name}：付保釋金 ${fmt(BAIL)} 出獄`, pi); }
+      p.jail = 0; return null;
+    }
     case 'roll': {
       if (s.phase !== 'roll') return '現在不能擲骰子';
-      if (p.cash < 0) return `你還欠 ${fmt(-p.cash)}，請先賣資產或借錢還清`;
-      const n = a.dice === 3 && p.charity > 0 ? 3 : 2;
-      if (p.charity > 0) p.charity--;
-      const dice = Array.from({ length: n }, () => randInt(s, 1, 6));
-      const steps = dice.reduce((x, y) => x + y, 0);
-      const from = p.pos;
-      fx(s, { t: 'roll', p: pi, dice, from });
-      log(s, `🎲 ${p.name}：擲出 ${dice.join(' + ')}${' = ' + steps}`, pi);
-      for (let k = 0; k < steps; k++) {
-        p.pos = (p.pos + 1) % BOARD.length;
-        if (BOARD[p.pos].type === 'payday') payday(s, pi);
-        if (p.out) break;
-      }
-      fx(s, { t: 'move', p: pi, from, to: p.pos, steps });
+      if (p.cash < 0) return `你還欠 ${fmt(-p.cash)}，請先處理欠款`;
+      const dice = [randInt(s, 1, 6), randInt(s, 1, 6)];
+      const steps = dice[0] + dice[1];
+      fx(s, { t: 'roll', p: pi, dice, from: p.pos });
+      if (p.jail) {
+        if (dice[0] === dice[1]) { p.jail = 0; log(s, `🎲 ${p.name}：擲出 ${dice[0]} + ${dice[1]}，相同點數，出獄！`, pi); }
+        else if (p.jail >= 3) { log(s, `🎲 ${p.name}：擲出 ${dice[0]} + ${dice[1]}，第三次沒擲出相同點數，付保釋金 ${fmt(BAIL)} 出獄`, pi); forcePay(s, pi, BAIL); p.jail = 0; }
+        else { p.jail++; log(s, `🎲 ${p.name}：擲出 ${dice[0]} + ${dice[1]}，沒有相同點數，繼續待在監獄`, pi); s.phase = 'action'; return null; }
+      } else log(s, `🎲 ${p.name}：擲出 ${dice[0]} + ${dice[1]} = ${steps}`, pi);
+      moveForward(s, pi, steps);
       if (p.out) { nextTurn(s, now); return null; }
-      land(s, pi);
+      land(s, pi, steps);
       return null;
     }
     case 'endTurn':
@@ -529,18 +565,32 @@ function decide(s, pi, p, a) {
       if (a.type === 'pass') { log(s, `${p.name}：決定不買${BOARD[pd.tile].name}`, pi); return done(); }
       if (a.type !== 'buyCity') return '請選擇要不要買';
       const t = BOARD[pd.tile];
-      if (a.mode === 'loan') {
+      if (a.mode === 'loan' && false) {
         const down = Math.round(t.price * CITY_LOAN_DOWN);
         if (!spend(s, pi, down)) return '頭期款不夠，借款額度也不足';
         s.cities[t.i] = { owner: pi, level: 0, loan: t.price - down };
         log(s, `🏠 ${p.name}：貸款買下${t.name}（頭期 ${fmt(down)}，房貸 ${fmt(t.price - down)}）`, pi);
       } else {
         if (!spend(s, pi, t.price)) return '現金不夠，借款額度也不足';
-        s.cities[t.i] = { owner: pi, level: 0, loan: 0 };
+        s.cities[t.i] = { owner: pi, level: 0, loan: 0, mortgaged: false };
         log(s, `🏠 ${p.name}：用 ${fmt(t.price)} 買下${t.name}`, pi);
       }
       fx(s, { t: 'buy', p: pi, tile: t.i });
       return done();
+    }
+    case 'invest': {
+      if (a.type !== 'invest') return '請選擇要不要投資';
+      const c = pd.card;
+      if (!a.accept) { log(s, `${p.name}：決定不投資「${c.name}」`, pi); return done(); }
+      if (!spend(s, pi, c.cost)) return '錢不夠，借款額度也不足';
+      const ok = rand(s) < c.p; const r = ok ? c.win : c.lose;
+      if (r.extra) forcePay(s, pi, -r.extra);
+      if (r.payout) { p.cash += r.payout; fx(s, { t: 'cash', p: pi, d: r.payout }); }
+      if (r.cashflow) p.assets.push({ id: p.nextAsset++, kind: c.asset === 're' ? 're' : 'biz', tag: 'invest', name: c.name, cost: ok ? c.cost : Math.round(c.cost * 0.6), down: c.cost, mortgage: 0, cashflow: r.cashflow });
+      log(s, `${ok ? '✅' : '❌'} ${p.name}：投資「${c.name}」${ok ? '成功' : '失敗'}！${r.text}`, pi);
+      fx(s, { t: ok ? 'investWin' : 'investLose', p: pi });
+      s.phase = 'card'; s.pending = { kind: 'investResult', card: c, ok };
+      return null;
     }
     case 'build': {
       if (a.type !== 'buildHere') return '請選擇要不要加蓋';
@@ -678,7 +728,9 @@ function optional(s, pi, p, a) {
     case 'build': {
       const i = a.tile; const c = s.cities[i];
       if (!c || c.owner !== pi) return '這不是你的城市';
-      if (!ownsRegion(s, pi, BOARD[i].region)) return `要先買齊${REGIONS[BOARD[i].region].name}的四座城市才能蓋房子`;
+      if (BOARD[i].type !== 'city') return '這裡不能蓋房子';
+      if (c.mortgaged) return '抵押中不能蓋房子';
+      if (!ownsRegion(s, pi, BOARD[i].region)) return `要先買齊${REGIONS[BOARD[i].region].name}區的城市，才能隨時加蓋（或走到這裡時加蓋）`;
       if (c.level >= MAX_LEVEL) return '已經蓋到旅館了';
       if (!spend(s, pi, buildCost(i))) return '錢不夠';
       c.level++;
@@ -689,6 +741,23 @@ function optional(s, pi, p, a) {
       const c = s.cities[a.tile];
       if (!c || c.owner !== pi) return '這不是你的城市';
       sellCityToBank(s, pi, a.tile, false); return null;
+    }
+    case 'mortgage': {
+      const c = s.cities[a.tile]; if (!c || c.owner !== pi) return '這不是你的地';
+      if (c.mortgaged) return '已經抵押了'; if (c.level) return '要先把房子賣掉才能抵押';
+      const v = Math.round(BOARD[a.tile].price * MORTGAGE_RATE); c.mortgaged = true; p.cash += v; fx(s, { t: 'cash', p: pi, d: v });
+      log(s, `🏦 ${p.name}：把${BOARD[a.tile].name}抵押給銀行，拿到 ${fmt(v)}`, pi); return null;
+    }
+    case 'unmortgage': {
+      const c = s.cities[a.tile]; if (!c || c.owner !== pi || !c.mortgaged) return '這塊地沒有抵押';
+      const v = Math.round(BOARD[a.tile].price * UNMORTGAGE_RATE); if (p.cash < v) return `贖回要 ${fmt(v)}，現金不夠`;
+      p.cash -= v; c.mortgaged = false; fx(s, { t: 'cash', p: pi, d: -v });
+      log(s, `🔑 ${p.name}：付 ${fmt(v)} 贖回${BOARD[a.tile].name}`, pi); return null;
+    }
+    case 'sellHouse': {
+      const c = s.cities[a.tile]; if (!c || c.owner !== pi || !c.level) return '這裡沒有房子可以賣';
+      const v = Math.round(buildCost(a.tile) / 2); c.level--; p.cash += v; fx(s, { t: 'cash', p: pi, d: v });
+      log(s, `🏚️ ${p.name}：把${BOARD[a.tile].name}的${c.level + 1 === MAX_LEVEL ? '旅館' : '一棟房子'}賣回銀行，拿回 ${fmt(v)}`, pi); fx(s, { t: 'build', p: pi, tile: a.tile }); return null;
     }
     case 'sellAsset': {
       const k = p.assets.findIndex(x => x.id === a.id);

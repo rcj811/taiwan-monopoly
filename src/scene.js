@@ -3,23 +3,24 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BOARD, REGIONS } from './data.js';
 
-const CELL = 1.2;             // 每格寬度
-const N = 9;                  // 9×9 外圈 = 32 格
+const CELL = 1.0;             // 每格寬度
+const SIDE = BOARD.length / 4; // 每邊 10 格
+const N = SIDE + 1;           // 11×11 外圈 = 40 格
 const HALF = (N * CELL) / 2;
 const BOARD_H = 0.12;         // 棋盤厚度
 const TOP = BOARD_H;          // 棋盤表面高度
 
-const ICON = { payday: '💰', deal: '🃏', doodad: '🛍️', market: '📰', downsize: '📉', charity: '❤️', nightmarket: '🍢', child: '👶', invoice: '🧾', fate: '🎴' };
-const TYPE_COLOR = { payday: '#f2c94c', deal: '#5fb37c', doodad: '#e07a5f', market: '#9b72cf', downsize: '#7a7a7a', charity: '#e56b8a', nightmarket: '#f08c3a', child: '#7ec8e3', invoice: '#4f9fd8', fate: '#d9a441' };
+const ICON = { go: '🏁', jail: '🚔', parking: '🍢', gotojail: '👮', chance: '❓', fate: '🎴', tax: '🧾', station: '🚄' };
+const TYPE_COLOR = { go: '#f2c94c', jail: '#9aa3ad', parking: '#f08c3a', gotojail: '#5a6f8a', chance: '#e8892b', fate: '#4f7fc4', tax: '#b0a089', station: '#6b6b6b', utility: '#8fb7d6' };
 
 // 第 i 格在 9×9 格子中的位置（0 = 右下角，逆時針沿著下、左、上、右邊）
 export function cellOf(i) {
-  if (i <= 8) return [8 - i, 8];
-  if (i <= 16) return [0, 8 - (i - 8)];
-  if (i <= 24) return [i - 16, 0];
-  return [8, i - 24];
+  if (i <= SIDE) return [SIDE - i, SIDE];
+  if (i <= SIDE * 2) return [0, SIDE - (i - SIDE)];
+  if (i <= SIDE * 3) return [i - SIDE * 2, 0];
+  return [SIDE, i - SIDE * 3];
 }
-function sideOf(i) { return i % 8 === 0 ? -1 : Math.floor(i / 8); } // 0 下、1 左、2 上、3 右
+function sideOf(i) { return i % SIDE === 0 ? -1 : Math.floor(i / SIDE); } // 0 下、1 左、2 上、3 右
 function cellCenter(i) {
   const [c, r] = cellOf(i);
   return new THREE.Vector3(-HALF + (c + 0.5) * CELL, TOP, -HALF + (r + 0.5) * CELL);
@@ -62,49 +63,42 @@ function boardTexture() {
   for (let k = 0; k < 9000; k++) { g.fillStyle = `rgba(120,90,40,${Math.random() * 0.05})`; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
   // 中央
   g.fillStyle = '#e9dcbc'; g.fillRect(cell, cell, S - 2 * cell, S - 2 * cell);
-  g.strokeStyle = '#b89a5e'; g.lineWidth = 6; g.strokeRect(cell + 18, cell + 18, S - 2 * cell - 36, S - 2 * cell - 36);
-  g.lineWidth = 2; g.strokeRect(cell + 30, cell + 30, S - 2 * cell - 60, S - 2 * cell - 60);
-  // 台灣地圖
+  g.strokeStyle = '#b89a5e'; g.lineWidth = 6; g.strokeRect(cell + 16, cell + 16, S - 2 * cell - 32, S - 2 * cell - 32);
+  g.lineWidth = 2; g.strokeRect(cell + 26, cell + 26, S - 2 * cell - 52, S - 2 * cell - 52);
+  // 台灣地圖（淡淡的底圖）
   const TW = [[121.51, 25.29], [121.9, 25.12], [122.0, 24.95], [121.83, 24.55], [121.62, 24.0], [121.49, 23.5], [121.3, 22.9], [121.0, 22.5], [120.86, 21.92], [120.72, 22.0], [120.62, 22.3], [120.3, 22.55], [120.15, 22.9], [120.05, 23.15], [120.1, 23.5], [120.2, 23.8], [120.43, 24.25], [120.7, 24.6], [120.95, 24.85], [121.15, 25.05]];
-  const MAPH = cell * 4.4, MAPW = MAPH * (2.2 / 3.6) * 0.95;
-  const mx = lon => S / 2 + ((lon - 121.0) / 2.2) * MAPW, my = lat => S / 2 - ((lat - 23.6) / 3.6) * MAPH;
-  g.save();
-  g.shadowColor = 'rgba(60,40,10,.25)'; g.shadowBlur = 30;
+  const MAPH = cell * 7.2, MAPW = MAPH * (3.9 / 4.5) * 0.92;
+  const mx = lon => S / 2 + ((lon - 120.15) / 3.9) * MAPW, my = lat => S / 2 - 30 - ((lat - 24.05) / 4.5) * MAPH;
+  g.save(); g.globalAlpha = 0.55;
   g.beginPath(); TW.forEach(([a, b], k) => (k ? g.lineTo(mx(a), my(b)) : g.moveTo(mx(a), my(b)))); g.closePath();
-  const grd = g.createLinearGradient(0, my(25.3), 0, my(21.9)); grd.addColorStop(0, '#9cc59a'); grd.addColorStop(1, '#6fa676');
-  g.fillStyle = grd; g.fill(); g.shadowBlur = 0;
-  g.strokeStyle = '#3f6e48'; g.lineWidth = 5; g.stroke();
-  // 中央山脈
-  g.strokeStyle = 'rgba(70,90,60,.45)'; g.lineWidth = 10; g.beginPath(); g.moveTo(mx(121.5), my(24.7)); g.quadraticCurveTo(mx(121.0), my(23.6), mx(120.85), my(22.3)); g.stroke();
-  const CITY_XY = { 基隆: [121.74, 25.13], 台北: [121.56, 25.04], 新北: [121.45, 24.95], 桃園: [121.25, 24.95], 新竹: [120.97, 24.8], 苗栗: [120.82, 24.56], 台中: [120.68, 24.14], 彰化: [120.54, 24.02], 雲林: [120.43, 23.7], 嘉義: [120.45, 23.46], 台南: [120.21, 23.0], 高雄: [120.31, 22.63], 屏東: [120.52, 22.67], 台東: [121.14, 22.76], 花蓮: [121.6, 23.98], 宜蘭: [121.75, 24.7] };
-  g.font = `700 ${cell * 0.12}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.textBaseline = 'middle';
+  g.fillStyle = '#9cc59a'; g.fill(); g.strokeStyle = '#3f6e48'; g.lineWidth = 5; g.stroke();
+  for (const [x, y, r] of [[119.58, 23.57, 22], [118.35, 24.44, 18], [119.95, 26.15, 14]]) { g.beginPath(); g.arc(mx(x), my(y), r, 0, Math.PI * 2); g.fill(); g.stroke(); }
+  g.globalAlpha = 1;
+  const CITY_XY = { 馬祖: [119.95, 26.15], 金門: [118.35, 24.44], 澎湖: [119.58, 23.57], 台東: [121.14, 22.76], 屏東: [120.52, 22.67], 花蓮: [121.6, 23.98], 宜蘭: [121.75, 24.7], 南投: [120.9, 23.9], 雲林: [120.43, 23.7], 嘉義縣: [120.3, 23.42], 嘉義市: [120.45, 23.48], 苗栗: [120.82, 24.56], 彰化: [120.54, 24.02], 新竹縣: [121.05, 24.75], 基隆: [121.74, 25.13], 台南: [120.21, 23.0], 高雄: [120.31, 22.63], 新竹市: [120.95, 24.82], 桃園: [121.25, 24.95], 台中: [120.68, 24.14], 新北: [121.45, 24.95], 台北: [121.56, 25.04] };
   for (const t of BOARD) {
-    if (t.type !== 'city') continue; const [a, b] = CITY_XY[t.name];
-    g.fillStyle = REGIONS[t.region].color; g.beginPath(); g.arc(mx(a), my(b), 13, 0, Math.PI * 2); g.fill();
+    if (t.type !== 'city' || !CITY_XY[t.name]) continue; const [a, b] = CITY_XY[t.name];
+    g.fillStyle = REGIONS[t.region].color; g.beginPath(); g.arc(mx(a), my(b), 10, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#fff'; g.lineWidth = 3; g.stroke();
-    g.fillStyle = '#2a2018'; g.textAlign = a > 121.0 ? 'left' : 'right'; g.fillText(t.name, mx(a) + (a > 121.0 ? 20 : -20), my(b));
   }
   g.restore();
-  g.save(); g.translate(S / 2, S / 2); g.rotate(-Math.PI / 4);
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.lineWidth = 18; g.strokeStyle = 'rgba(243,234,212,.92)'; g.lineJoin = 'round';
-  g.font = `900 ${cell * 0.8}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
-  g.strokeText('台灣大富翁', 0, -cell * 0.1); g.fillStyle = '#b23a2b'; g.fillText('台灣大富翁', 0, -cell * 0.1);
-  g.font = `700 ${cell * 0.3}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.lineWidth = 12;
-  g.strokeText('現金流 × 買地收租', 0, cell * 0.6); g.fillStyle = '#2d4a3e'; g.fillText('現金流 × 買地收租', 0, cell * 0.6);
-  g.restore();
+  // 標題（靠近玩家這一側）
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = 16; g.strokeStyle = 'rgba(243,234,212,.95)';
+  g.font = `900 ${cell * 0.95}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
+  g.strokeText('台灣大富翁', S / 2, S - cell * 2.15); g.fillStyle = '#b23a2b'; g.fillText('台灣大富翁', S / 2, S - cell * 2.15);
+  g.font = `700 ${cell * 0.32}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.lineWidth = 10;
+  g.strokeText('被動月收入先到 100 萬就贏！', S / 2, S - cell * 1.45); g.fillStyle = '#2d4a3e'; g.fillText('被動月收入先到 100 萬就贏！', S / 2, S - cell * 1.45);
+  g.font = `700 ${cell * 0.26}px "Noto Sans TC",sans-serif`; g.fillStyle = '#8a6d3b'; g.fillText('～ 夜 市 ～', S / 2, cell * 1.6);
   // 卡片放置區
   const slot = (x, y, label, color) => {
-    g.save(); g.translate(x, y); g.rotate(-Math.PI / 4);
+    g.save(); g.translate(x, y);
     g.strokeStyle = color; g.lineWidth = 6; g.setLineDash([18, 12]);
-    g.strokeRect(-cell * 0.55, -cell * 0.8, cell * 1.1, cell * 1.6);
-    g.setLineDash([]); g.fillStyle = color; g.font = `700 ${cell * 0.2}px "Noto Sans TC",sans-serif`; g.textAlign = 'center';
+    g.strokeRect(-cell * 0.55, -cell * 0.75, cell * 1.1, cell * 1.5);
+    g.setLineDash([]); g.fillStyle = color; g.font = `900 ${cell * 0.24}px "Noto Sans TC",sans-serif`; g.textAlign = 'center';
     g.fillText(label, 0, cell * 1.0); g.restore();
   };
-  slot(S * 0.25, S * 0.75, '機會', '#3f8f5c');
-  slot(S * 0.75, S * 0.25, '市場消息', '#7b55b0');
-  slot(S * 0.25, S * 0.25, '命運', '#b07d1f');
-  slot(S * 0.75, S * 0.75, '消費誘惑', '#c9603f');
+  slot(cell * 2.6, S / 2 + cell * 0.6, '機會', '#c46a12');
+  slot(S - cell * 2.6, S / 2 + cell * 0.6, '命運', '#3f67a8');
 
   BOARD.forEach((t, i) => {
     const [c, r] = cellOf(i);
@@ -112,7 +106,7 @@ function boardTexture() {
     g.translate((c + 0.5) * cell, (r + 0.5) * cell);
     const side = sideOf(i);
     // 讓文字朝外（站在棋盤該側的人看得懂）
-    const rot = side === 0 ? 0 : side === 1 ? Math.PI / 2 : side === 2 ? Math.PI : side === 3 ? -Math.PI / 2 : (i === 0 ? 0 : i === 8 ? Math.PI / 4 : i === 16 ? Math.PI * 0.75 : -Math.PI * 0.75);
+    const rot = side === 0 ? 0 : side === 1 ? Math.PI / 2 : side === 2 ? Math.PI : side === 3 ? -Math.PI / 2 : (i === 0 ? -Math.PI / 4 : i === SIDE ? Math.PI / 4 : i === SIDE * 2 ? Math.PI * 0.75 : -Math.PI * 0.75);
     g.rotate(rot);
     const w = cell, h = cell;
     g.strokeStyle = '#3b2f22'; g.lineWidth = 4; g.strokeRect(-w / 2, -h / 2, w, h);
@@ -120,16 +114,18 @@ function boardTexture() {
     if (t.type === 'city') {
       g.fillStyle = REGIONS[t.region].color; g.fillRect(-w / 2, -h / 2, w, h * 0.24);
       g.strokeRect(-w / 2, -h / 2, w, h * 0.24);
-      g.fillStyle = '#231a12'; g.font = `900 ${cell * 0.24}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
+      g.fillStyle = '#231a12'; g.font = `900 ${cell * (t.name.length > 2 ? 0.2 : 0.25)}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
       g.fillText(t.name, 0, h * 0.05);
-      g.font = `700 ${cell * 0.13}px "Noto Sans TC",sans-serif`; g.fillStyle = '#5a4630';
+      g.font = `700 ${cell * 0.14}px "Noto Sans TC",sans-serif`; g.fillStyle = '#5a4630';
       g.fillText(Math.round(t.price / 10000) + ' 萬', 0, h * 0.3);
     } else {
-      g.fillStyle = TYPE_COLOR[t.type] + '55'; g.fillRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4);
-      g.font = `${cell * 0.36}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
-      g.fillText(ICON[t.type] || '', 0, -h * 0.12);
-      g.fillStyle = '#231a12'; g.font = `800 ${cell * (t.name.length > 4 ? 0.12 : 0.15)}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
-      g.fillText(t.name, 0, h * 0.3);
+      const big = i % SIDE === 0;
+      g.fillStyle = (TYPE_COLOR[t.type] || '#ccc') + '55'; g.fillRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4);
+      g.font = `${cell * (big ? 0.42 : 0.34)}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`;
+      g.fillText(t.type === 'utility' ? t.icon : (ICON[t.type] || ''), 0, -h * 0.12);
+      g.fillStyle = '#231a12'; g.font = `800 ${cell * (t.name.length > 3 ? 0.13 : 0.16)}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
+      g.fillText(t.name, 0, h * 0.24);
+      if (t.price || t.amount) { g.font = `700 ${cell * 0.12}px "Noto Sans TC",sans-serif`; g.fillStyle = '#5a4630'; g.fillText((t.price ? '' : '付 ') + Math.round((t.price || t.amount) / 10000) + ' 萬', 0, h * 0.4); }
     }
     g.restore();
   });
@@ -277,23 +273,20 @@ export class Scene3D {
     const top = new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 });
     const board = new THREE.Mesh(new THREE.BoxGeometry(N * CELL, BOARD_H, N * CELL), [side, side, top, side, side, side]);
     board.position.y = BOARD_H / 2; board.receiveShadow = true; board.castShadow = true; sc.add(board);
-    // 中央四疊卡片
-    const D = HALF * 0.5;
-    const deck = (x, z, label, color, sym) => { const m = makeDeck(label, color, sym); m.position.set(x, TOP + 0.08, z); m.rotation.y = Math.PI / 4; sc.add(m); return m; };
-    this.decks = {
-      deal: deck(-D, D, '機會', '#3f8f5c', '?'), market: deck(D, -D, '市場', '#7b55b0', '!'),
-      fate: deck(-D, -D, '命運', '#b07d1f', '★'), doodad: deck(D, D, '消費', '#c9603f', '$'),
-    };
-    this.decks.big = this.decks.deal; this.decks.small = this.decks.deal;
+    // 中央兩疊卡片：機會、命運
+    const deck = (x, z, label, color, sym) => { const m = makeDeck(label, color, sym); m.position.set(x, TOP + 0.08, z); sc.add(m); return m; };
+    this.decks = { chance: deck(-HALF + CELL * 2.6, CELL * 0.6, '機會', '#e8892b', '?'), fate: deck(HALF - CELL * 2.6, CELL * 0.6, '命運', '#4f7fc4', '★') };
+    this.decks.deal = this.decks.chance; this.decks.market = this.decks.chance; this.decks.doodad = this.decks.fate;
     this.addProps(sc);
+    this.buildNightMarket(sc);
 
     // 地標
     BOARD.forEach((t, i) => {
       if (t.type !== 'city' || !t.landmark) return;
       const lm = landmark(t.landmark); if (!lm) return;
-      const p = cellCenter(i).add(inward(i).multiplyScalar(-0.12));
+      const p = cellCenter(i).add(inward(i).multiplyScalar(0.05)).add(new THREE.Vector3(0.28, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), [0, -Math.PI / 2, Math.PI, Math.PI / 2][sideOf(i)] || 0));
       lm.position.copy(p); lm.rotation.y = [0, -Math.PI / 2, Math.PI, Math.PI / 2][sideOf(i)] || 0;
-      lm.scale.setScalar(0.85); sc.add(lm);
+      lm.scale.setScalar(0.55); sc.add(lm);
     });
 
     // 骰子
@@ -337,7 +330,11 @@ export class Scene3D {
       const busy = this.tweens.length > 0;
       this.tweens = this.tweens.filter(tw => tw(dt) !== false);
       const moved = ctl.update();
-      if (busy || moved || this.dirty) { r.render(sc, this.camera); this.dirty = false; }
+      // 夜市人群：一般模式每秒更新約 24 次，省電模式不動
+      this.crowdT = (this.crowdT || 0) + dt;
+      let crowd = false;
+      if (!this.lowPower && !document.hidden && this.crowdT > 1 / 24) { this.updateCrowd(this.crowdT); this.crowdT = 0; crowd = true; }
+      if (busy || moved || crowd || this.dirty) { r.render(sc, this.camera); this.dirty = false; }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -377,6 +374,69 @@ export class Scene3D {
     sc.fog = new THREE.Fog('#2a1a10', 26, 55);
   }
 
+  // 棋盤中央的夜市：攤位、燈籠、走來走去吃東西的人（不擋到兩疊卡片）
+  buildNightMarket(sc) {
+    const grp = new THREE.Group(); sc.add(grp); this.market = grp;
+    const sign = (text, bg) => {
+      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const g = cv.getContext('2d');
+      g.fillStyle = bg; g.fillRect(0, 0, 256, 96); g.fillStyle = '#fff8e0'; g.font = '900 60px "Noto Sans TC","Microsoft JhengHei",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 52);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
+    };
+    const awning = color => {
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 32; const g = cv.getContext('2d');
+      for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#fff6e6' : color; g.fillRect(k * 16, 0, 16, 32); }
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide });
+    };
+    const STALLS = [['雞排', '#c8372d'], ['珍奶', '#7a4b2a'], ['臭豆腐', '#2f6e4e'], ['蚵仔煎', '#d0721e']];
+    const z0 = -1.1;
+    STALLS.forEach(([name, color], k) => {
+      const x = (k - 1.5) * 1.15;
+      const st = new THREE.Group(); st.position.set(x, TOP, z0); grp.add(st);
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.32, 0.38), plastic('#d9c7a0')); counter.position.y = 0.16; counter.castShadow = true; st.add(counter);
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.22), sign(name, color)); front.position.set(0, 0.17, 0.195); st.add(front);
+      for (const px of [-0.4, 0.4]) { const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.75, 6), plastic('#666')); pole.position.set(px, 0.37, -0.17); st.add(pole); }
+      const roof = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.55), awning(color)); roof.position.set(0, 0.74, 0); roof.rotation.x = -Math.PI / 2 + 0.35; roof.castShadow = true; st.add(roof);
+      for (const lx of [-0.3, 0.3]) {
+        const lan = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), new THREE.MeshStandardMaterial({ color: '#ff5a3c', emissive: '#ff3a1c', emissiveIntensity: 0.9 }));
+        lan.position.set(lx, 0.6, 0.24); lan.scale.y = 1.25; st.add(lan);
+      }
+      const food = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.2), plastic('#e0a84a')); food.position.set(0, 0.34, 0.02); st.add(food);
+    });
+    // 燈籠串
+    const lanMat = new THREE.MeshStandardMaterial({ color: '#ffcf4a', emissive: '#ffb020', emissiveIntensity: 1 });
+    for (let k = 0; k < 14; k++) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), lanMat); l.position.set(-2.4 + k * 0.37, TOP + 1.0 - Math.sin((k / 13) * Math.PI) * 0.15, z0 + 0.45); grp.add(l); }
+    // 逛夜市的人：沿著攤位前面的路來回走
+    const SHIRTS = ['#e76f51', '#2a9d8f', '#e9c46a', '#264653', '#f4a261', '#8ab17d', '#b5838d', '#6d6875', '#457b9d', '#d62828', '#3a86ff', '#ff006e'];
+    this.crowd = [];
+    for (let k = 0; k < 14; k++) {
+      const person = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.1, 4, 8), plastic(SHIRTS[k % SHIRTS.length])); body.position.y = 0.13; person.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), plastic('#f1c7a5')); head.position.y = 0.28; person.add(head);
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), plastic(['#1e1a18', '#3b2a20', '#6b4a2b'][k % 3])); hair.position.y = 0.29; person.add(hair);
+      const snack = k % 3 === 0 ? new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.07, 8), plastic('#c89b6d'))  // 珍奶
+        : new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.012), plastic('#d08a3a'));                                     // 竹籤小吃
+      snack.position.set(0.07, 0.18, 0.04); person.add(snack);
+      person.traverse(o => { o.castShadow = true; });
+      person.position.y = TOP; grp.add(person);
+      this.crowd.push({ obj: person, snack, lane: z0 + 0.55 + (k % 3) * 0.28, x: -2.4 + Math.random() * 4.8, speed: (0.18 + Math.random() * 0.2) * (k % 2 ? 1 : -1), phase: Math.random() * 6, stop: 0 });
+    }
+  }
+  updateCrowd(dt) {
+    if (!this.crowd) return;
+    for (const c of this.crowd) {
+      c.phase += dt * 6;
+      if (c.stop > 0) { c.stop -= dt; c.snack.position.y = 0.2 + Math.max(0, Math.sin(c.phase)) * 0.06; }  // 停下來吃
+      else {
+        c.x += c.speed * dt;
+        if (Math.abs(c.x) > 2.5) { c.speed *= -1; c.x = Math.sign(c.x) * 2.5; }
+        if (Math.random() < dt * 0.15) c.stop = 1.5 + Math.random() * 2;
+        c.snack.position.y = 0.18;
+      }
+      c.obj.position.set(c.x, TOP + (c.stop > 0 ? 0 : Math.abs(Math.sin(c.phase)) * 0.02), c.lane);
+      c.obj.rotation.y = c.stop > 0 ? 0 : (c.speed > 0 ? Math.PI / 2 : -Math.PI / 2);
+    }
+  }
+
   // 抽卡：卡片從牌堆飛起、翻面
   async drawCard(deckName) {
     const deck = this.decks[deckName]; if (!deck) return;
@@ -395,7 +455,11 @@ export class Scene3D {
     // 直式手機：拉遠讓整個棋盤看得到
     const aspect = w / h;
     this.camera.fov = aspect < 1 ? 50 : 42;
-    const want = 20 * Math.max(1, 0.8 / aspect);
+    // 桌機：左右有固定面板，把棋盤放在中間的空位
+    const L = w >= 900 ? 276 : 0, R = w >= 900 ? 356 : 0;
+    const free = (w - L - R) / h;
+    if (L || R) this.camera.setViewOffset(w, h, (R - L) / 2, 0, w, h); else this.camera.clearViewOffset();
+    const want = 19.5 * Math.max(1, (L ? 1.12 : 0.8) / (L ? free : aspect));
     if (!this.userZoomed) {
       const dir = this.camera.position.clone().sub(this.controls ? this.controls.target : new THREE.Vector3()).normalize();
       this.camera.position.copy((this.controls ? this.controls.target : new THREE.Vector3()).clone().add(dir.multiplyScalar(want)));
@@ -420,8 +484,8 @@ export class Scene3D {
   }
 
   tokenSpot(pi, tile, count) {
-    const base = cellCenter(tile).add(inward(tile).multiplyScalar(0.15));
-    const offs = [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.22], [0.24, 0.22], [0, -0.05], [0, 0.4]];
+    const base = cellCenter(tile).add(inward(tile).multiplyScalar(0.12));
+    const offs = [[-0.22, -0.18], [0.22, -0.18], [-0.22, 0.2], [0.22, 0.2], [0, -0.02], [0, 0.36]];
     const o = count > 1 ? offs[pi % 6] : [0, 0];
     return base.add(new THREE.Vector3(o[0], 0, o[1]));
   }
@@ -433,7 +497,7 @@ export class Scene3D {
     s.players.forEach((p, i) => {
       const key = `${p.prof || '-'}|${p.color}`;
       if (!this.tokens[i] || this.tokens[i].userData.key !== key) {
-        const old = this.tokens[i]; const t = figurine(p.prof, p.color); t.userData.key = key;
+        const old = this.tokens[i]; const t = figurine(p.prof, p.color); t.userData.key = key; t.scale.setScalar(0.82);
         if (old) { t.position.copy(old.position); this.scene.remove(old); }
         this.scene.add(t); this.tokens[i] = t;
       }
@@ -444,21 +508,22 @@ export class Scene3D {
       if (!skipTokens.has(i)) tk.position.copy(this.tokenSpot(i, p.pos, s.players.length));
     });
     for (const i of BOARD.map((_, k) => k)) {
-      const c = s.cities[i]; const key = c ? `${c.owner}-${c.level}` : '';
+      const c = s.cities[i]; const key = c ? `${c.owner}-${c.level}-${c.mortgaged ? 1 : 0}` : '';
       const cur = this.cityObjs[i];
       if ((cur && cur.key) === key) continue;
       if (cur) this.scene.remove(cur.group);
       if (!c) { delete this.cityObjs[i]; continue; }
       const grp = new THREE.Group();
       const color = s.players[c.owner].color;
-      const flag = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.04, 20), plastic(color));
+      const flag = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 20), plastic(color));
+      if (c.mortgaged) { flag.material.transparent = true; flag.material.opacity = 0.35; }
       const center = cellCenter(i); const inw = inward(i);
-      flag.position.copy(center).add(inw.clone().multiplyScalar(0.47)); flag.position.y += 0.02; flag.castShadow = true;
+      flag.position.copy(center).add(inw.clone().multiplyScalar(CELL * 0.4)); flag.position.y += 0.02; flag.castShadow = true;
       grp.add(flag);
       const across = new THREE.Vector3(-inw.z, 0, inw.x);
-      if (c.level >= 5) { const h = house(true); h.position.copy(center).add(inw.clone().multiplyScalar(-0.42)); h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h); }
+      if (c.level >= 5) { const h = house(true); h.position.copy(center).add(inw.clone().multiplyScalar(-CELL * 0.36)); h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h); }
       else for (let k = 0; k < c.level; k++) {
-        const h = house(false); h.position.copy(center).add(inw.clone().multiplyScalar(-0.42)).add(across.clone().multiplyScalar((k - 1.5) * 0.24));
+        const h = house(false); h.position.copy(center).add(inw.clone().multiplyScalar(-CELL * 0.36)).add(across.clone().multiplyScalar((k - 1.5) * 0.22)); h.scale.setScalar(0.9);
         h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h);
       }
       this.scene.add(grp); this.cityObjs[i] = { key, group: grp };
