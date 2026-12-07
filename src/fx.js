@@ -1,0 +1,110 @@
+// 情境小動畫：付過路費、投資成功／失敗、買地、蓋房、發薪、繳稅、入獄、破產、財務自由
+const fmtMoney = n => '$' + Math.abs(Math.round(n)).toLocaleString('en-US');
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let layer = null;
+function stage() {
+  if (!layer || !document.body.contains(layer)) { layer = document.createElement('div'); layer.className = 'fxlayer'; document.body.appendChild(layer); }
+  return layer;
+}
+const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function add(html, ms, cls = '') {
+  const el = document.createElement('div'); el.className = 'fxscene ' + cls; el.innerHTML = html;
+  stage().appendChild(el); setTimeout(() => el.remove(), ms); return el;
+}
+function chipRect(i) {
+  const c = document.querySelector(`[data-chip="${i}"]`);
+  return c ? c.getBoundingClientRect() : { left: innerWidth / 2, top: 60, width: 0, height: 0 };
+}
+// 金幣從 A 飛到 B
+function coins(fromRect, toRect, n = 10, emoji = '🪙') {
+  if (reduced()) return;
+  for (let k = 0; k < n; k++) {
+    const c = document.createElement('div'); c.className = 'fxcoin'; c.textContent = emoji;
+    const x0 = fromRect.left + fromRect.width / 2, y0 = fromRect.top + fromRect.height / 2;
+    const x1 = toRect.left + toRect.width / 2, y1 = toRect.top + toRect.height / 2;
+    c.style.left = x0 + 'px'; c.style.top = y0 + 'px';
+    c.style.setProperty('--dx', (x1 - x0) + 'px'); c.style.setProperty('--dy', (y1 - y0) + 'px');
+    c.style.setProperty('--arc', (-60 - Math.random() * 80) + 'px');
+    c.style.animationDelay = (k * 70) + 'ms';
+    stage().appendChild(c); setTimeout(() => c.remove(), 1500 + k * 70);
+  }
+}
+function shake() { if (reduced()) return; document.body.classList.remove('fxshake'); void document.body.offsetWidth; document.body.classList.add('fxshake'); setTimeout(() => document.body.classList.remove('fxshake'), 700); }
+function confetti(n = 60) {
+  if (reduced()) return;
+  const colors = ['#c8372d', '#e0a21e', '#2f9e55', '#2b6cb0', '#d94f9a', '#f6efdc'];
+  for (let k = 0; k < n; k++) {
+    const c = document.createElement('div'); c.className = 'fxconf';
+    c.style.left = Math.random() * 100 + 'vw'; c.style.background = colors[k % colors.length];
+    c.style.animationDelay = Math.random() * 400 + 'ms'; c.style.setProperty('--rot', (Math.random() * 720 - 360) + 'deg');
+    c.style.setProperty('--drift', (Math.random() * 160 - 80) + 'px');
+    stage().appendChild(c); setTimeout(() => c.remove(), 2600);
+  }
+}
+function rain(emoji, n = 24) {
+  if (reduced()) return;
+  for (let k = 0; k < n; k++) {
+    const c = document.createElement('div'); c.className = 'fxrain'; c.textContent = emoji;
+    c.style.left = Math.random() * 100 + 'vw'; c.style.animationDelay = Math.random() * 600 + 'ms';
+    c.style.fontSize = (20 + Math.random() * 18) + 'px';
+    stage().appendChild(c); setTimeout(() => c.remove(), 2400);
+  }
+}
+const banner = (icon, title, sub, color, ms = 2200, extra = '') =>
+  add(`<div class="fxbanner" style="--c:${color}"><div class="fxicon">${icon}</div><div><div class="fxtitle">${title}</div>${sub ? `<div class="fxsub">${sub}</div>` : ''}</div></div>${extra}`, ms);
+
+// 依照遊戲事件播放動畫；回傳大約要等多久（毫秒）
+export function playEffects(s, events) {
+  let wait = 0;
+  const P = i => s.players[i];
+  const nm = i => `<b style="color:${P(i).color}">${esc(P(i).name)}</b>`;
+  for (const e of events) {
+    switch (e.t) {
+      case 'toll':
+        coins(chipRect(e.p), chipRect(e.to), 12);
+        banner('💸', `${nm(e.p)} 資金減少 <span class="fxneg">−${fmtMoney(e.amount)}</span>`, `付過路費給 ${esc(P(e.to).name)}`, '#c8372d');
+        wait = Math.max(wait, 1500); break;
+      case 'tax':
+        banner('🧾', `${nm(e.p)} 繳${esc(e.name)} <span class="fxneg">−${fmtMoney(e.amount)}</span>`, '國稅局來收錢了', '#6b5a44');
+        coins(chipRect(e.p), { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 }, 8);
+        wait = Math.max(wait, 1300); break;
+      case 'payday':
+        rain('💵', 26);
+        banner('💰', `${nm(e.p)} 經過起點 <span class="fxpos">+${fmtMoney(e.amount)}</span>`, '領到一年的現金流', '#2f9e55');
+        wait = Math.max(wait, 1300); break;
+      case 'buy':
+        add(`<div class="fxstamp" style="--c:${P(e.p).color}">已購入</div>`, 1500);
+        banner('🏠', `${nm(e.p)} 買下新地產！`, '', P(e.p).color, 1600);
+        wait = Math.max(wait, 1000); break;
+      case 'build':
+        add('<div class="fxhammer">🔨</div><div class="fxspark">✨</div>', 1400);
+        wait = Math.max(wait, 800); break;
+      case 'investWin':
+        confetti(70);
+        banner('🎉', `${nm(e.p)} 投資「${esc(e.name)}」成功！`, e.cashflow ? `每月被動收入 <span class="fxpos">+${fmtMoney(e.cashflow)}</span>` : `拿回 <span class="fxpos">${fmtMoney(e.payout)}</span>`, '#2f9e55', 2400);
+        wait = Math.max(wait, 1600); break;
+      case 'investLose':
+        // 晴天霹靂：閃光、雷雲、閃電、畫面震動、下雨
+        add('<div class="fxflash"></div><div class="fxcloud">☁️</div><svg class="fxbolt" viewBox="0 0 64 128"><polygon points="38,0 8,70 30,70 20,128 58,46 34,46 48,0" fill="#ffe14a" stroke="#fff6b0" stroke-width="3"/></svg>', 2200, 'dark');
+        setTimeout(shake, 150); rain('💧', 30);
+        banner('⚡', `晴天霹靂！${nm(e.p)} 投資「${esc(e.name)}」失敗`, e.loan ? `還背著 ${fmtMoney(e.loan)} 的貸款…` : '錢打水漂了…', '#3b3b4f', 2600);
+        wait = Math.max(wait, 1900); break;
+      case 'jail':
+        add('<div class="fxbars"></div>', 1800);
+        banner('🚔', `${nm(e.p)} 入獄！`, '下回合付保釋金、用出獄許可證，或擲出相同點數', '#3a4a66', 1900);
+        wait = Math.max(wait, 1400); break;
+      case 'bankrupt':
+        shake();
+        banner('💀', `${nm(e.p)} 破產出局`, '所有地產都歸還銀行', '#333', 2600);
+        wait = Math.max(wait, 1800); break;
+      case 'free':
+        confetti(90);
+        banner('🎆', `${nm(e.p)} 擺脫老鼠賽跑！`, '被動收入超過每月支出', '#e0a21e', 2600);
+        wait = Math.max(wait, 1500); break;
+      case 'role':
+        confetti(30); break;
+    }
+  }
+  return wait;
+}

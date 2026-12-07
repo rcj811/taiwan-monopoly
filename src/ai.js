@@ -33,6 +33,9 @@ export function aiAction(s, pi) {
         const t = BOARD[pd.tile];
         if (lv === 'easy') return p.cash - t.price >= keep && chance(s, pi, 1) < 0.75 ? { type: 'buyCity', mode: 'cash' } : { type: 'pass' };
         if (p.cash - t.price >= keep) return { type: 'buyCity', mode: 'cash' };
+        // 現金不夠全額：頭期 30% 付得起、每月現金流也撐得住，就貸款買
+        const loan = t.price * 0.7;
+        if (lv !== 'easy' && p.cash - t.price * 0.3 >= keep && cashflow(s, pi) - loan * 0.01 > 0) return { type: 'buyCity', mode: 'loan' };
         // 能湊齊同色區的地，困難電腦願意借錢買
         const group = t.type === 'city' ? REGION_TILES[t.region] : [];
         const mine = group.filter(i => s.cities[i] && s.cities[i].owner === pi).length;
@@ -49,8 +52,10 @@ export function aiAction(s, pi) {
         if (lv === 'easy') return { type: 'invest', accept: p.cash - c.cost >= keep && chance(s, pi, 7) < 0.5 };
         if (c.scam) return { type: 'invest', accept: false };
         const ev = investEV(c);
-        const room = lv === 'hard' ? p.cash + Math.min(cap, 300 * WAN) - c.cost : p.cash - c.cost;
-        return { type: 'invest', accept: ev >= (lv === 'hard' ? 1.25 : 1.4) && room >= keep };
+        if (ev < (lv === 'hard' ? 1.25 : 1.4)) return { type: 'invest', accept: false };
+        if (p.cash - c.cost >= keep) return { type: 'invest', accept: true, mode: 'cash' };
+        if (lv === 'hard' && p.cash - c.cost * 0.3 >= keep && cashflow(s, pi) - c.cost * 0.7 * 0.01 > 0) return { type: 'invest', accept: true, mode: 'loan' };
+        return { type: 'invest', accept: false };
       }
       case 'doodad': return { type: 'doodad', mode: p.cash >= pd.card.cost + keep ? 'cash' : 'installment' };
       case 'charity': return { type: 'charity', accept: false };

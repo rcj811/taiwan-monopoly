@@ -160,3 +160,41 @@ h1,h2,h3{margin:0;line-height:1.1}
 .modal .gcard{max-height:calc(100vh - 32px);overflow:auto}
 .xbtn{min-height:36px;min-width:36px;padding:4px 10px;background:rgba(255,255,255,.22);color:#fff;box-shadow:none;font-size:18px;line-height:1;border-radius:10px}
 .xbtn:hover{background:rgba(255,255,255,.35)}
+
+/* ===== 情境小動畫 ===== */
+.fxlayer{position:fixed;inset:0;pointer-events:none;z-index:40;overflow:hidden}
+.fxscene{position:absolute;inset:0}
+.fxbanner{position:absolute;left:50%;top:22%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;background:var(--paper);border-left:10px solid var(--c);border-radius:16px;padding:14px 22px;box-shadow:var(--shadow);max-width:min(560px,92vw);animation:fxin .5s cubic-bezier(.2,1.4,.4,1) both, fxout .4s ease-in forwards;animation-delay:0s,calc(var(--life,2s) - .4s)}
+.fxscene:has(.fxbanner){--life:2.1s}
+.fxicon{font-size:46px;line-height:1;filter:drop-shadow(0 4px 4px rgba(0,0,0,.25));animation:fxbob .6s ease-in-out infinite alternate}
+.fxtitle{font-size:22px;font-weight:900;line-height:1.3}
+.fxsub{font-size:15px;color:var(--muted);margin-top:2px}
+.fxneg{color:var(--red);white-space:nowrap}.fxpos{color:var(--green);white-space:nowrap}
+@keyframes fxin{from{transform:translate(-50%,-30px) scale(.7);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}
+@keyframes fxout{to{transform:translate(-50%,-20px);opacity:0}}
+@keyframes fxbob{from{transform:translateY(0)}to{transform:translateY(-6px)}}
+.fxcoin{position:fixed;font-size:26px;transform:translate(-50%,-50%);animation:fxfly 1.1s cubic-bezier(.4,0,.3,1) both}
+@keyframes fxfly{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}15%{opacity:1}50%{transform:translate(calc(-50% + var(--dx)*.5),calc(-50% + var(--dy)*.5 + var(--arc))) scale(1.2) rotate(180deg)}100%{opacity:.2;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(.7) rotate(360deg)}}
+.fxconf{position:fixed;top:-20px;width:10px;height:16px;border-radius:2px;animation:fxfall 2.2s ease-in both}
+@keyframes fxfall{to{transform:translate(var(--drift),105vh) rotate(var(--rot))}}
+.fxrain{position:fixed;top:-40px;animation:fxdrop 1.8s ease-in both}
+@keyframes fxdrop{to{transform:translateY(110vh) rotate(25deg);opacity:.4}}
+.fxstamp{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%) rotate(-12deg);font-size:64px;font-weight:900;color:var(--c);border:8px solid var(--c);border-radius:16px;padding:4px 26px;background:rgba(246,239,220,.85);animation:fxstamp .5s cubic-bezier(.2,1.6,.4,1) both, fxout2 .4s 1.1s forwards}
+@keyframes fxstamp{from{transform:translate(-50%,-50%) rotate(-12deg) scale(3);opacity:0}to{transform:translate(-50%,-50%) rotate(-12deg) scale(1);opacity:1}}
+@keyframes fxout2{to{opacity:0}}
+.fxhammer{position:absolute;left:50%;top:44%;font-size:72px;transform-origin:80% 80%;animation:fxhammer .35s ease-in-out 3 alternate}
+@keyframes fxhammer{from{transform:translate(-50%,-50%) rotate(20deg)}to{transform:translate(-50%,-50%) rotate(-40deg)}}
+.fxspark{position:absolute;left:54%;top:50%;font-size:56px;animation:fxspark 1.2s ease-out both}
+@keyframes fxspark{0%{opacity:0;transform:scale(.3)}40%{opacity:1;transform:scale(1.3)}100%{opacity:0;transform:scale(1.6)}}
+.fxscene.dark{background:rgba(10,10,25,.35);animation:fxdark 2.2s ease both}
+@keyframes fxdark{0%{background:rgba(255,255,255,.9)}8%{background:rgba(10,10,25,.55)}80%{background:rgba(10,10,25,.4)}100%{background:rgba(10,10,25,0)}}
+.fxflash{position:absolute;inset:0;background:#fff;animation:fxflash .5s steps(2) 2}
+@keyframes fxflash{0%{opacity:.9}100%{opacity:0}}
+.fxcloud{position:absolute;left:50%;top:6%;transform:translateX(-50%);font-size:140px;filter:grayscale(1) brightness(.55) drop-shadow(0 10px 20px rgba(0,0,0,.5));animation:fxbob 1s ease-in-out infinite alternate}
+.fxbolt{position:absolute;left:calc(50% - 40px);top:17%;width:80px;height:160px;filter:drop-shadow(0 0 18px #ffe14a);animation:fxbolt .9s steps(1) 2}
+@keyframes fxbolt{0%,40%{opacity:1}20%,60%,100%{opacity:0}}
+.fxbars{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 9%,rgba(40,44,52,.85) 9% 11%);animation:fxbars .5s cubic-bezier(.3,1.5,.5,1) both, fxout2 .5s 1.3s forwards}
+@keyframes fxbars{from{transform:translateY(-100%)}to{transform:none}}
+body.fxshake #stage,body.fxshake #ui{animation:fxshake .6s}
+@keyframes fxshake{10%,90%{transform:translate(-2px,1px)}20%,80%{transform:translate(4px,-2px)}30%,50%,70%{transform:translate(-7px,3px)}40%,60%{transform:translate(7px,-3px)}}
+@media(prefers-reduced-motion:reduce){.fxbanner,.fxstamp,.fxbars,.fxhammer,.fxspark,.fxicon,.fxcloud{animation:none}}

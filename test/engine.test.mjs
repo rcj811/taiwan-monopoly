@@ -1,7 +1,7 @@
 // 規則引擎單元測試（大富翁規則 + 富爸爸財務）
 import assert from 'node:assert/strict';
 import {
-  createGame, applyAction, cashflow, passiveIncome, netWorth, balanceSheet, loanCapacity, cityToll, CHANCE_DECK,
+  createGame, applyAction, cashflow, passiveIncome, netWorth, totalExpenses, balanceSheet, loanCapacity, cityToll, CHANCE_DECK,
 } from '../src/engine.js';
 import { BOARD, START_CASH, BAIL, JAIL, STATION_TOLLS, UTILITY_MULT, MAX_LEVEL, INVESTMENTS } from '../src/data.js';
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('✓', name); };
@@ -137,6 +137,25 @@ t('機會／命運卡：確認前不生效、不能結束回合', () => {
   assert.equal(x.phase, 'card'); assert.equal(x.pending.kind, 'chance');
   assert.ok(applyAction(x, 0, { type: 'endTurn' }, 0));
   assert.equal(applyAction(x, 0, { type: 'ack' }, 0), null); assert.notEqual(x.phase, 'card');
+});
+t('貸款買地：頭期 30%，房貸每月付 1% 列入支出', () => {
+  const s = g(); s.phase = 'decide'; s.pending = { kind: 'buyCity', tile: 39 };
+  const c0 = s.players[0].cash; const e0 = totalExpenses(s, 0);
+  assert.equal(applyAction(s, 0, { type: 'buyCity', mode: 'loan' }, 0), null);
+  assert.equal(s.players[0].cash, c0 - BOARD[39].price * 0.3); assert.equal(s.cities[39].loan, BOARD[39].price * 0.7);
+  assert.equal(totalExpenses(s, 0), e0 + BOARD[39].price * 0.7 * 0.01);
+});
+t('貸款投資失敗：生意收掉了，貸款還要繼續還', () => {
+  const card = { ...INVESTMENTS.find(c => c.name === '朋友的新創公司'), kind: 'invest' };
+  for (let seed = 0; seed < 200; seed++) {
+    const s = g(); s.rng = seed; s.phase = 'decide'; s.pending = { kind: 'invest', card };
+    const c0 = s.players[0].cash;
+    assert.equal(applyAction(s, 0, { type: 'invest', accept: true, mode: 'loan' }, 0), null);
+    if (s.pending.ok) continue;
+    assert.equal(s.players[0].cash, c0 - card.cost * 0.3); assert.equal(s.players[0].bankLoan, card.cost * 0.7);
+    return;
+  }
+  assert.fail('沒有出現失敗的情況');
 });
 t('勝利：被動月收入先達 100 萬', () => {
   const s = g(); s.players[0].assets.push({ id: 1, kind: 'biz', name: 'x', cost: 1, down: 1, mortgage: 0, cashflow: 1000000 });
