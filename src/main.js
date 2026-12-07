@@ -5,14 +5,15 @@ import {
   netWorth, cityToll, cityRent, buildCost, ownsRegion, STOCK_BY_ID, PLAYER_COLORS,
 } from './engine.js';
 import { aiAction, dealHint } from './ai.js';
-import { assetSaleValue, citySaleValue, maxRaise, stockCost } from './engine.js';
+import { assetSaleValue, citySaleValue, maxRaise, stockCost, passiveTarget, paymentRoom, creditLimit, monthlyIncome, debtPayments, taxDue } from './engine.js';
 import { SECTORS, FREQ } from './stocks.js';
-import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, MAX_LEVEL } from './data.js';
+import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, MAX_LEVEL, MORT_LOAN_RATE, BIZ_LOAN_RATE, RENT_YIELD, CREDIT_MULT, DSR_MAX } from './data.js';
+import * as MKT from './market.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
 import { initCloud } from './cloud.js';
 import { sfx, unlock, setMusic, setSfx, audioPrefs } from './audio.js';
 import { playEffects, moods, chipEmote } from './fx.js';
-import { PROFESSIONS, FATES, RENT_RATE, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
+import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
 document.addEventListener('pointerdown', () => unlock(), { capture: true });
 document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, { capture: true });
 const PROF_ICON = { eng: '👷', nurse: '👩‍⚕️', teacher: '👨‍🏫', sales: '💼', manager: '🏪', driver: '🚕', doctor: '🩺', civil: '🏛️', delivery: '🛵', chef: '👨‍🍳' };
@@ -170,7 +171,7 @@ function showHome() {
     <button class="ghost" id="fb">💬 留言評分・告訴我們哪裡可以改進</button>
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
-    <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。被動月收入最先到 100 萬的人獲勝！</div>
+    <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。被動收入最先超過自己每月支出（擺脫老鼠賽跑）的人獲勝！</div>
   </div></div>`;
   const nm = () => { const v = document.getElementById('nm').value.trim(); if (!v) { document.getElementById('err').textContent = '請先輸入暱稱'; return null; } store.set('name', v); return v; };
   on('local', () => { if (nm()) showSetup('local'); });
@@ -194,10 +195,12 @@ function showHome() {
 function on(id, fn) { const el = document.getElementById(id); if (el) el.onclick = fn; }
 
 // ======================= 設定 =======================
-const SETUP_DEFAULT = { count: 4, winMode: 'freedom', target: 20000000, minutes: 60 };
+const TARGETS = [4000000, 5000000, 6000000, 8000000];
+const SETUP_DEFAULT = { count: 4, winMode: 'freedom', target: 5000000, minutes: 60 };
 function showSetup(kind) {
   const me = store.get('name', '玩家');
   const cfg = { ...SETUP_DEFAULT, ...store.get('setup', {}) };
+  if (!TARGETS.includes(cfg.target)) cfg.target = SETUP_DEFAULT.target;   // 舊版的目標金額已不適用
   const seats = Array.from({ length: 6 }, (_, i) => i === 0 ? { type: 'human', name: me } : (kind === 'local' ? { type: 'normal', name: '' } : { type: 'open', name: '' }));
   const draw = () => {
     $ui.innerHTML = `<div class="screen"><div class="card">
@@ -224,7 +227,7 @@ function showSetup(kind) {
     on('back', showHome);
     on('go', async () => {
       store.set('setup', { count: cfg.count, winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes });
-      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes };
+      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, liveMarket: true };
       const list = seats.slice(0, cfg.count);
       if (kind === 'local') {
         let ai = 0;
@@ -251,10 +254,10 @@ function showSetup(kind) {
 function winSettingsHTML(cfg, disabled = false) {
   const d = disabled ? 'disabled' : '';
   return `<label>勝利條件</label>
-    <div class="seg" id="wm">${[['freedom', '被動收入 100 萬'], ['netWorth', '目標資產'], ['time', '限時']].map(([k, l]) => `<button ${d} data-m="${k}" class="${cfg.winMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${cfg.winMode === 'netWorth' ? `<label>淨資產先達到</label><select id="target" ${d}>${[10000000, 20000000, 30000000, 50000000].map(v => `<option value="${v}" ${cfg.target === v ? 'selected' : ''}>${wan(v)}</option>`).join('')}</select>` : ''}
+    <div class="seg" id="wm">${[['freedom', '擺脫老鼠賽跑'], ['netWorth', '目標資產'], ['time', '限時']].map(([k, l]) => `<button ${d} data-m="${k}" class="${cfg.winMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${cfg.winMode === 'netWorth' ? `<label>淨資產先達到</label><select id="target" ${d}>${TARGETS.map(v => `<option value="${v}" ${cfg.target === v ? 'selected' : ''}>${wan(v)}</option>`).join('')}</select>` : ''}
     ${cfg.winMode === 'time' ? `<label>遊戲時間（時間到時淨資產最高的人贏）</label><select id="minutes" ${d}>${[15, 30, 60, 90, 120, 180].map(v => `<option value="${v}" ${cfg.minutes === v ? 'selected' : ''}>${v >= 60 ? v / 60 + ' 小時' : v + ' 分鐘'}</option>`).join('')}</select>` : ''}
-    <div class="small">${cfg.winMode === 'freedom' ? '被動月收入（地產租金、投資收入、股利）最先到 100 萬的人獲勝（約 40 回合），之後會開放富爸爸模式。' : cfg.winMode === 'netWorth' ? '淨資產 = 現金 + 地產 + 投資 + 股票 − 負債，不含自住房和車子。' : '時間到時會把這一輪玩完再結算，淨資產最高的人獲勝。'}其他人都破產時，剩下的人直接獲勝。</div>`;
+    <div class="small">${cfg.winMode === 'freedom' ? '被動收入（地產租金、投資收入、股利）最先超過自己每月總支出的人獲勝（擺脫老鼠賽跑，約 40～70 回合），之後會開放富爸爸模式。' : cfg.winMode === 'netWorth' ? '淨資產 = 現金 + 地產 + 投資 + 股票 − 負債，不含自住房和車子。' : '時間到時會把這一輪玩完再結算，淨資產最高的人獲勝。'}其他人都破產時，剩下的人直接獲勝。</div>`;
 }
 function bindWinSettings(cfg, redraw) {
   document.querySelectorAll('#wm button').forEach(b => { b.onclick = () => { cfg.winMode = b.dataset.m; redraw(); }; });
@@ -389,7 +392,7 @@ function renderLobby() {
   on('start', async () => {
     let ai = 0;
     const players = r.seats.map(s => s.type === 'human' ? { name: s.name, uid: s.uid } : { name: '電腦' + (++ai), ai: s.type === 'ai' ? s.level : 'normal' });
-    const st = createGame(r.meta.settings, players, Date.now() & 0x7fffffff);
+    const st = createGame({ ...r.meta.settings, liveMarket: true }, players, Date.now() & 0x7fffffff, Date.now());
     await r.writeState(st); await r.setStatus('playing');
   });
 }
@@ -584,6 +587,8 @@ function peekHTML(s, i) {
 
 function renderGame(dimmed = false) {
   if (G.shown && scene.setGoalText) scene.setGoalText(goalTitle(G.shown.settings));
+  // 即時股市：畫面上的股價、股票市值都用現在的價格
+  if (G.shown && G.shown.settings.liveMarket) { G.shown.stocks = MKT.pricesAt(Date.now()); G.lastTick = MKT.marketTime(Date.now()).j; }
   const s = G.shown; if (!s) return;
   const me = viewIdx();
   const cur = s.players[s.cur];
@@ -642,10 +647,12 @@ function renderGame(dimmed = false) {
 
 // 跑馬燈：股市新聞與影響的股票（台股習慣：紅漲綠跌）
 const pctTxt = p => `${p >= 0 ? '▲' : '▼'}${Math.abs(p * 100).toFixed(1)}%`;
+const hhmm = t => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 function tickerHTML(s) {
-  const news = (s.news || []).slice().reverse();
-  if (!news.length) return '<span class="tkitem">📰 股市開盤！每走完一圈是一個月，股價每個月變動，隨時會有新聞事件。（遊戲模擬行情，事件皆為虛構）</span>';
-  const items = news.map(n => `<span class="tkitem">📰 第 ${n.m} 個月｜${esc(n.text)}${n.moves && n.moves.length ? '：' + n.moves.map(([id, p]) => `<b class="${p >= 0 ? 'up' : 'down'}">${esc((STOCK_BY_ID[id] || {}).name || id)} ${pctTxt(p)}</b>`).join(' ') : ''}${n.all ? ' <b>（全面影響）</b>' : ''}</span>`).join('');
+  const live = s.settings && s.settings.liveMarket;
+  const news = live ? MKT.newsAt(Date.now(), 8) : (s.news || []).slice().reverse();
+  if (!news.length) return '<span class="tkitem">📰 股市開盤！股價隨時在變動，隨時會有新聞事件。（遊戲模擬行情，事件皆為虛構）</span>';
+  const items = news.map(n => `<span class="tkitem">📰 ${live ? hhmm(n.t) : `第 ${n.m} 個月`}｜${esc(n.text)}${n.moves && n.moves.length ? '：' + n.moves.map(([id, p]) => `<b class="${p >= 0 ? 'up' : 'down'}">${esc((STOCK_BY_ID[id] || {}).name || id)} ${pctTxt(p)}</b>`).join(' ') : ''}${n.all ? ' <b>（全面影響）</b>' : ''}</span>`).join('');
   return items;
 }
 // 跑馬燈放在畫面最上層、不跟著畫面重畫，才不會每次有動作就從頭開始跑。
@@ -681,9 +688,10 @@ function goalInfo(s, i) {
   const st = s.settings;
   if (st.winMode === 'netWorth') { const v = netWorth(s, i); return { label: '淨資產', v, goal: st.target, pct: Math.max(0, Math.min(100, Math.round(v / st.target * 100))), text: `淨資產 ${wan(v)}／目標 ${wan(st.target)}` }; }
   if (st.winMode === 'time') { const v = netWorth(s, i); const top = Math.max(1, ...s.players.map((q, k) => q.out ? 0 : netWorth(s, k))); return { label: '淨資產', v, goal: null, pct: Math.max(0, Math.min(100, Math.round(v / top * 100))), text: `淨資產 ${wan(v)}（限時 ${st.minutes} 分鐘，時間到最高者贏）` }; }
-  const v = passiveIncome(s, i); return { label: '被動月收入', v, goal: st.passiveGoal, pct: Math.min(100, Math.round(v / st.passiveGoal * 100)), text: `被動月收入 ${wan(v)}／${wan(st.passiveGoal)}` };
+  const v = passiveIncome(s, i); const g = passiveTarget(s, i);
+  return { label: '被動月收入', v, goal: g, pct: g > 0 ? Math.min(100, Math.round(v / g * 100)) : 0, text: st.passiveGoal > 0 ? `被動月收入 ${wan(v)}／${wan(g)}` : `被動收入 ${wan(v)}／支出 ${wan(g)}` };
 }
-function goalTitle(st) { return st.winMode === 'netWorth' ? `淨資產先到 ${wan(st.target)} 就贏！` : st.winMode === 'time' ? `限時 ${st.minutes} 分鐘，淨資產最高的人贏！` : `被動月收入先到 ${wan(st.passiveGoal)} 就贏！`; }
+function goalTitle(st) { return st.winMode === 'netWorth' ? `淨資產先到 ${wan(st.target)} 就贏！` : st.winMode === 'time' ? `限時 ${st.minutes} 分鐘，淨資產最高的人贏！` : (st.passiveGoal > 0 ? `被動月收入先到 ${wan(st.passiveGoal)} 就贏！` : '被動收入超過每月支出就贏！'); }
 function chipHTML(s, p, i, rank) {
   const gi = goalInfo(s, i);
   const offline = G.mode === 'online-game' && p.uid && G.room && !G.room.isOnline(p.uid);
@@ -788,10 +796,12 @@ function bigChart(arr, st) {
 const canTrade = () => { const s = G.shown; return s && s.phase !== 'over' && s.phase !== 'role' && G.mySeats.size > 0; };
 function stockHTML(s) {
   const me = viewIdx(); const holder = s.players[me]; const hist = s.hist || (G.room && G.room.hist) || {};
+  const live = s.settings && s.settings.liveMarket; const now = Date.now();
+  const series = id => (live ? MKT.closes(id, now, 12) : closes(hist[id]));
   const f = G.stockFilter || 'all'; const q = (G.stockQuery || '').trim();
   let list = STOCKS.filter(st => f === 'all' ? true : f === 'stock' ? st.kind === 'stock' : f === 'pass' ? st.type === 'pass' : f === 'act' ? st.type === 'act' : f === 'M' || f === 'Q' ? st.freq === f : f === 'mine' ? (holder.stocks[st.id] || 0) > 0 : true);
   if (q) list = list.filter(st => st.id.includes(q) || st.name.includes(q));
-  const chg = st => { const h = closes(hist[st.id]); const prev = h.length >= 1 ? h[h.length - 1] : st.base; return s.stocks[st.id] / prev - 1; };
+  const chg = st => { if (live) return s.stocks[st.id] / MKT.prevClose(st.id, now) - 1; const h = closes(hist[st.id]); const prev = h.length >= 1 ? h[h.length - 1] : st.base; return s.stocks[st.id] / prev - 1; };
   if (G.stockSort === 'up') list.sort((a, b) => chg(b) - chg(a)); else if (G.stockSort === 'yld') list.sort((a, b) => b.yld - a.yld);
   const sel = STOCK_BY_ID[G.stockSel] || null;
   const trade = canTrade() && !holder.out;
@@ -801,8 +811,8 @@ function stockHTML(s) {
     return `<div class="sdetail"><div class="row" style="align-items:flex-start"><div><b style="font-size:20px">${esc(sel.name)}</b> <span class="small">${sel.id}・${sel.kind === 'etf' ? (sel.type === 'act' ? '主動式 ETF' : '被動式 ETF') : SECTORS[sel.sector] + '・權值第 ' + sel.rank + ' 名'}</span>
       <div class="small">殖利率約 ${sel.yld}%・${sel.yld ? fq.name + '（每 ' + fq.every + ' 個月配一次）' : '不配息'}</div></div>
       <div style="text-align:right"><div class="big num ${c >= 0 ? 'up' : 'down'}">$${pr}</div><div class="num ${c >= 0 ? 'up' : 'down'}">${pctTxt(c)}（比上個月）</div></div></div>
-      ${bigChart(hist[sel.id], sel)}
-      <div class="small">K 線：每根是一個月，<b class="up">紅色</b>收盤比開盤高（漲）、<b class="down">綠色</b>收盤比開盤低（跌）；上下的細線是那個月的最高和最低價。</div>
+      ${bigChart(live ? MKT.candles(sel.id, now, 24) : hist[sel.id], sel)}
+      <div class="small">K 線：每根是一個月，<b class="up">紅色</b>收盤比開盤高（漲）、<b class="down">綠色</b>收盤比開盤低（跌）；上下的細線是那個月的最高和最低價。${live ? '這是全站共用的即時股市，沒人玩時也在走：每 30 秒變動一次，現實的 10 分鐘是一個「市場月」，圖上是最近 2 年（24 個月）。' : ''}</div>
       ${own ? (() => { const cost = stockCost(s, me, sel.id); const val = own * lot; const pnl = val - cost; return `<table class="ledger pos">
         ${row(`${esc(holder.name)} 持有`, `${own} 張（${(own * 1000).toLocaleString()} 股）`)}${row('平均買進成本', `每股 $${(cost / (own * 1000)).toFixed(2)}`)}${row('總成本', fmt(cost))}${row('現在市值', fmt(val))}
         ${row('現在賣掉會', `<b class="${pnl >= 0 ? 'up' : 'down'}">${pnl >= 0 ? '賺' : '賠'} ${fmt(Math.abs(pnl))}（${pnl >= 0 ? '+' : '−'}${Math.abs(cost ? pnl / cost * 100 : 0).toFixed(1)}%）</b>`, 'total')}
@@ -813,21 +823,24 @@ function stockHTML(s) {
       <button class="ghost mini" data-ssel="">收起</button></div>`;
   })() : '';
   const tabs = [['all', '全部'], ['stock', '權值股'], ['pass', '被動 ETF'], ['act', '主動 ETF'], ['M', '月配'], ['Q', '季配'], ['mine', '我的持股']];
-  return `<div class="small">遊戲模擬行情：股價每個月變動，新聞事件隨時發生（皆為虛構）。股票隨時都能買賣，不用等輪到自己。台股顏色：<b class="up">紅漲</b>、<b class="down">綠跌</b>。</div>
+  return `<div class="small">遊戲模擬行情（皆為虛構）：${s.settings && s.settings.liveMarket ? '全站共用的即時股市，每 30 秒變動一次，所有房間看到的價格都一樣。' : '股價每個月變動，新聞事件隨時發生。'}股票隨時都能買賣，不用等輪到自己。台股顏色：<b class="up">紅漲</b>、<b class="down">綠跌</b>。</div>
     ${detail}
     <div class="seg stabs">${tabs.map(([k, l]) => `<button data-sf="${k}" class="${f === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="row" style="margin:6px 0"><input id="sq" placeholder="搜尋代號或名稱，例如 2330、高股息" value="${esc(G.stockQuery || '')}">
       <select id="ssort" style="width:auto"><option value="rank">依權值</option><option value="up" ${G.stockSort === 'up' ? 'selected' : ''}>依漲跌</option><option value="yld" ${G.stockSort === 'yld' ? 'selected' : ''}>依殖利率</option></select></div>
     <div class="slist">${list.map(st => { const c = chg(st); const own = (holder.stocks[st.id] || 0) / 1000; return `<div class="srow ${G.stockSel === st.id ? 'on' : ''}" data-ssel="${st.id}">
       <div class="sname"><b>${esc(st.name)}</b><span class="small"> ${st.id}</span><div class="small">${st.kind === 'etf' ? (st.type === 'act' ? '主動' : '被動') + ' ETF' : SECTORS[st.sector]}・${st.yld ? FREQ[st.freq].name + ' ' + st.yld + '%' : '不配息'}${own ? (() => { const cost = stockCost(s, me, st.id); const pnl = own * 1000 * s.stocks[st.id] - cost; return `・<b>持有 ${own} 張</b> <b class="${pnl >= 0 ? 'up' : 'down'}">${pnl >= 0 ? '賺' : '賠'} ${wan(Math.abs(pnl))}</b>`; })() : ''}</div></div>
-      ${spark(hist[st.id])}<div class="sprice num"><b class="${c >= 0 ? 'up' : 'down'}">${s.stocks[st.id]}</b><div class="small ${c >= 0 ? 'up' : 'down'}">${pctTxt(c)}</div></div></div>`; }).join('') || '<div class="small">沒有符合的股票</div>'}</div>`;
+      ${spark(series(st.id))}<div class="sprice num"><b class="${c >= 0 ? 'up' : 'down'}">${s.stocks[st.id]}</b><div class="small ${c >= 0 ? 'up' : 'down'}">${pctTxt(c)}</div></div></div>`; }).join('') || '<div class="small">沒有符合的股票</div>'}</div>`;
 }
 
 function bankHTML(s, me, p) {
   const cap = loanCapacity(s, me); const mine = canOptional() && s.cur === me;
   const opts = [10000, 100000, 500000].filter(v => v <= cap);
-  return `<table class="ledger">${row('銀行借款餘額', fmt(p.bankLoan))}${row('每月利息（1%）', fmt(-Math.round(p.bankLoan * LOAN_RATE)))}${row('目前每月現金流', fmt(cashflow(s, me)))}${row('還可以借', fmt(cap), 'total')}</table>
-    ${G.tips ? `<div class="hint">銀行每借 1 萬，每個月就要多付 100 元利息（年利率 12%）。只有當投資的報酬率高於 12%，借錢投資才划算。借款上限是「借完後每月現金流不能變成負的」。</div>` : ''}
+  const inc = monthlyIncome(s, me), dp = debtPayments(s, me);
+  return `<table class="ledger">${row('信用貸款餘額', fmt(p.bankLoan))}${row('每月利息（年利率 6%）', fmt(-Math.round(p.bankLoan * LOAN_RATE)))}
+    ${row('每月收入（薪水＋被動收入）', fmt(inc))}${row(`所有貸款每月還款`, `${fmt(dp)}（佔收入 ${inc ? Math.round(dp / inc * 100) : 0}%，上限 ${Math.round(DSR_MAX * 100)}%）`)}
+    ${row(`信貸額度（月收入 ${CREDIT_MULT} 倍，已扣掉借的）`, fmt(creditLimit(s, me)))}${row('目前每月現金流', fmt(cashflow(s, me)))}${row('還可以借', fmt(cap), 'total')}</table>
+    ${G.tips ? `<div class="hint">銀行審核跟現實一樣：① 信用貸款總額不能超過月收入的 ${CREDIT_MULT} 倍（金管會規定）；② 所有貸款每個月要還的錢，加起來不能超過收入的 ${Math.round(DSR_MAX * 100)}%；③ 借完後每月現金流不能變負。信貸年利率 6%：借 100 萬每月要付 5,000 利息。房貸（貸款買地）年利率只有 2.4%，所以買房地產通常用房貸，比用信貸划算。</div>` : ''}
     ${mine ? `<label>借錢</label><div class="row">${opts.map(v => `<button class="mini" data-loan="${v}">借 ${wan(v)}</button>`).join('') || '<span class="small">現金流不夠，借不到錢</span>'}${cap ? `<button class="mini" data-loan="${cap}">借最多</button>` : ''}</div>
       <label>還錢</label><div class="row">${[10000, 100000].filter(v => v <= p.bankLoan && v <= p.cash).map(v => `<button class="mini" data-pay="${v}">還 ${wan(v)}</button>`).join('')}${p.bankLoan && p.cash >= 10000 ? `<button class="mini green" data-pay="${Math.min(p.bankLoan, Math.floor(p.cash / 10000) * 10000)}">盡量還（${wan(Math.min(p.bankLoan, Math.floor(p.cash / 10000) * 10000))}）</button>` : '<span class="small">沒有需要還的借款</span>'}</div>` : '<div class="small">輪到你的時候才能借錢或還錢。</div>'}`;
 }
@@ -864,19 +877,19 @@ function decisionHTML(s) {
   const pd = s.pending; const p = s.players[s.cur]; const pi = s.cur;
   const card = (color, title, inner, acts) => `<div class="modal"><div class="gcard flip"><div class="head" style="background:${color}">${title}</div><div class="inner">${inner}<div class="acts">${acts}</div>${countdownHTML(DECIDE_SECONDS)}<div style="text-align:center"><button class="ghost mini" data-a="hide">先看看棋盤</button></div></div></div></div>`;
   const cap = loanCapacity(s, pi);
-  const needLoan = amt => { if (amt <= p.cash) return ''; const L = Math.ceil((amt - p.cash) / 10000) * 10000; return `<div class="loanwarn">⚠️ 你的現金只有 ${fmt(p.cash)}，不夠付 ${fmt(amt)}。按下去會<b>自動向銀行借 ${fmt(L)}</b>，每月多付利息 ${fmt(L * LOAN_RATE)}。</div>`; };
+  const needLoan = amt => { if (amt <= p.cash) return ''; const L = Math.ceil((amt - p.cash) / 10000) * 10000; return `<div class="loanwarn">⚠️ 你的現金只有 ${fmt(p.cash)}，不夠付 ${fmt(amt)}。按下去會<b>自動向銀行借 ${fmt(L)}</b>，每月多付利息 ${fmt(L * LOAN_RATE)}（信貸年利率 6%）。</div>`; };
   const afford = amt => p.cash + cap >= amt;
   switch (pd.kind) {
     case 'buyCity': {
       const t = BOARD[pd.tile];
-      const info = t.type === 'city' ? `${row('房價', fmt(t.price))}${row('過路費（空地）', fmt(t.tolls[0]))}${row('過路費（旅館）', fmt(t.tolls[5]))}${row('每月租金（被動收入）', fmt(Math.round(t.tolls[0] * RENT_RATE)))}`
-        : t.type === 'station' ? `${row('價格', fmt(t.price))}${row('過路費', '擁有 1～4 座：5／10／20／40 萬')}`
-          : `${row('價格', fmt(t.price))}${row('過路費', '骰子點數 × 8,000（擁有兩家 × 2 萬）')}`;
+      const info = t.type === 'city' ? `${row('房價', fmt(t.price))}${row('過路費（空地）', fmt(t.tolls[0]))}${row('過路費（旅館）', fmt(t.tolls[5]))}${row('每月租金（被動收入）', `${fmt(Math.round(t.price * RENT_YIELD[0] / 100) * 100)}（年報酬 ${(RENT_YIELD[0] * 1200).toFixed(1)}%）`)}`
+        : t.type === 'station' ? `${row('價格', fmt(t.price))}${row('過路費', '擁有 1～4 座：2／4／8／16 萬')}`
+          : `${row('價格', fmt(t.price))}${row('過路費', '骰子點數 × 2,000（擁有兩家 × 5,000）')}`;
       return card(tileColor(t), `${t.name}・${tileGroup(t)}`,
         `<table class="ledger">${info}${row('你的現金', fmt(p.cash))}</table>${needLoan(t.price)}
-        ${G.tips ? `<div class="hint">貸款買：先付 30% 頭期 ${fmt(t.price * 0.3)}，其餘 ${fmt(t.price * 0.7)} 是房貸，每月要付 ${fmt(t.price * 0.7 * 0.01)}，會算進每月支出。用比較少的錢先把地占下來，但每月現金流會變少。</div><div class="hint">${t.type === 'city' ? '買齊同一區的城市，空地過路費變兩倍。走到自己的城市可以加蓋房子，房子越多，過路費和每月租金越高。' : t.type === 'station' ? '車站擁有越多座，過路費越高。' : '公用事業的過路費要看對方擲的點數。'}</div>` : ''}`,
+        ${G.tips ? `<div class="hint">貸款買：先付 30% 頭期 ${fmt(t.price * 0.3)}，其餘 ${fmt(t.price * 0.7)} 是房貸（年利率 2.4%），每月要付 ${fmt(t.price * 0.7 * MORT_LOAN_RATE)}，會算進每月支出。租金報酬率比房貸利率高，用貸款可以用比較少的錢買更多地（槓桿），但萬一現金不夠付，還是要被迫賣地。</div><div class="hint">${t.type === 'city' ? '買齊同一區的城市，空地過路費變兩倍。走到自己的城市可以加蓋房子，房子越多，過路費和每月租金越高。' : t.type === 'station' ? '車站擁有越多座，過路費越高。' : '公用事業的過路費要看對方擲的點數。'}</div>` : ''}`,
         `<button class="primary" data-d="buycash" ${afford(t.price) ? '' : 'disabled'}>${t.price > p.cash ? '借錢' : ''}全額買下 ${wan(t.price)}</button>
-         <button class="green" data-d="buyloan" ${afford(t.price * 0.3) && t.price * 0.7 * 0.01 <= cashflow(s, pi) ? '' : 'disabled'}>貸款買（頭期 ${wan(t.price * 0.3)}）</button>
+         <button class="green" data-d="buyloan" ${afford(t.price * 0.3) && t.price * 0.7 * MORT_LOAN_RATE <= paymentRoom(s, pi) ? '' : 'disabled'}>貸款買（頭期 ${wan(t.price * 0.3)}）</button>
          <button data-d="pass">不買</button>`);
     }
     case 'invest': {
@@ -884,9 +897,9 @@ function decisionHTML(s) {
       const exp = r => [r.cashflow ? `每月 +${wan(r.cashflow)}` : '', r.payout != null && !r.cashflow ? `拿回 ${wan(r.payout)}` : '', r.extra ? `額外支出 ${wan(-r.extra)}` : ''].filter(Boolean).join('，');
       return card('#2f8a57', `💡 投資機會：${esc(c.name)}`, `<p>${esc(c.text)}</p>
         <table class="ledger">${row('要投入', fmt(c.cost))}${row('風險', `<b style="color:${c.risk === '低' ? 'var(--green)' : c.risk === '中' ? '#b8860b' : 'var(--red)'}">${esc(c.risk)}</b>`)}${row('你的現金', fmt(p.cash))}</table>
-        ${G.tips ? `<div class="hint">${c.scam ? '想一想：天下真的有「保證」高報酬又不會賠的投資嗎？' : `如果成功：${esc(exp(c.win))}。如果失敗：${esc(exp(c.lose) || '血本無歸')}。投資前先想想，萬一失敗你承受得起嗎？`}</div><div class="hint">貸款投資：只付 30% 頭期 ${fmt(c.cost * 0.3)}，其餘 ${fmt(c.cost * 0.7)} 向銀行貸款，每月付 ${fmt(c.cost * 0.7 * 0.01)}。成功時用少少的錢賺到一樣的收入（槓桿）；失敗時貸款還是要還！</div>` : ''}${needLoan(c.cost)}`,
+        ${G.tips ? `<div class="hint">${c.scam ? '想一想：天下真的有「保證」高報酬又不會賠的投資嗎？' : `如果成功：${esc(exp(c.win))}。如果失敗：${esc(exp(c.lose) || '血本無歸')}。投資前先想想，萬一失敗你承受得起嗎？`}</div><div class="hint">貸款投資：只付 30% 頭期 ${fmt(c.cost * 0.3)}，其餘 ${fmt(c.cost * 0.7)} 向銀行貸款（${c.asset === 're' ? '房貸年利率 2.4%' : '企業貸款年利率 4.8%'}），每月付 ${fmt(c.cost * 0.7 * (c.asset === 're' ? MORT_LOAN_RATE : BIZ_LOAN_RATE))}。成功時用少少的錢賺到一樣的收入（槓桿）；失敗時貸款還是要還！</div>` : ''}${needLoan(c.cost)}`,
         `<button class="primary" data-d="investyes" ${afford(c.cost) ? '' : 'disabled'}>全額投資 ${wan(c.cost)}</button>
-         <button class="green" data-d="investloan" ${afford(c.cost * 0.3) && c.cost * 0.7 * 0.01 <= cashflow(s, pi) ? '' : 'disabled'}>貸款投資（頭期 ${wan(c.cost * 0.3)}）</button>
+         <button class="green" data-d="investloan" ${afford(c.cost * 0.3) && c.cost * 0.7 * (c.asset === 're' ? MORT_LOAN_RATE : BIZ_LOAN_RATE) <= paymentRoom(s, pi) ? '' : 'disabled'}>貸款投資（頭期 ${wan(c.cost * 0.3)}）</button>
          <button data-d="investno">不投資</button>`);
     }
     case 'build': {
@@ -951,7 +964,7 @@ function debtHTML(s) {
     <p>現金不夠付帳，要先湊到錢才能繼續。就像真實生活一樣，你可以借錢，或把資產賣掉換現金。</p>
     ${G.tips ? '<div class="hint">先賣「每月帶來收入最少」的東西，保留會生錢的資產。賣掉資產會讓被動收入減少；借錢會讓每月利息增加。</div>' : ''}
     <table class="ledger">
-      ${cap ? row(`向銀行借款（最多 ${fmt(cap)}，每月利息 1%）`, `<button class="mini green" data-loan="${Math.min(cap, Math.ceil(debt / 10000) * 10000)}">借 ${wan(Math.min(cap, Math.ceil(debt / 10000) * 10000))}</button>`) : row('向銀行借款', '<span class="small">現金流不夠，借不到</span>')}
+      ${cap ? row(`向銀行借款（最多 ${fmt(cap)}，信貸年利率 6%）`, `<button class="mini green" data-loan="${Math.min(cap, Math.ceil(debt / 10000) * 10000)}">借 ${wan(Math.min(cap, Math.ceil(debt / 10000) * 10000))}</button>`) : row('向銀行借款', '<span class="small">銀行審核沒通過（收入或還款能力不夠），借不到</span>')}
       ${stocks.map(st => row(`賣出 ${esc(st.name)} ${p.stocks[st.id] / LOT} 張`, `<button class="mini" data-sell="${st.id}" data-lots="${p.stocks[st.id] / LOT}">拿回 ${wan(p.stocks[st.id] * s.stocks[st.id])}</button>`)).join('')}
       ${p.assets.map(a => { const v = assetSaleValue(s, pi, a); return row(`賣掉「${esc(a.name)}」<div class="small">每月少 ${fmt(a.cashflow)} 收入</div>`, v > 0 ? `<button class="mini" data-sellasset="${a.id}">拿回 ${wan(v)}</button>` : '<span class="small">賣了要倒貼</span>'); }).join('')}
       ${cities.filter(i => s.cities[i].level).map(i => row(`賣掉${BOARD[i].name}的${s.cities[i].level === MAX_LEVEL ? '旅館' : '一棟房子'}<div class="small">過路費和租金會變少</div>`, `<button class="mini" data-sellhouse="${i}">拿回 ${wan(buildCost(i) / 2)}</button>`)).join('')}
@@ -988,7 +1001,7 @@ function cardHTML(s) {
   if (pd.kind === 'investResult') {
     const c = pd.card; const r = pd.ok ? c.win : c.lose;
     return bigCard('invest', pd.ok ? '🎉' : '💥', `<div class="who"><span class="dot" style="background:${p.color}"></span>${esc(p.name)} 投資「${esc(c.name)}」</div><span style="color:${pd.ok ? 'var(--green)' : 'var(--red)'}">${pd.ok ? '成功！' : '失敗了…'}</span>`,
-      `<p>${esc(r.text)}</p>${pd.loan ? `<p class="small">這筆是貸款投資，貸款 ${fmt(pd.loan)}${pd.ok || r.cashflow ? '，每月要付 ' + fmt(pd.loan * 0.01) : '，生意沒了但貸款還要繼續還'}。</p>` : ''}<div class="hint">📘 ${esc(c.lesson)}</div>`, foot);
+      `<p>${esc(r.text)}</p>${pd.loan ? `<p class="small">這筆是貸款投資，貸款 ${fmt(pd.loan)}${pd.ok || r.cashflow ? '，每月要付 ' + fmt(pd.loan * (c.asset === 're' ? MORT_LOAN_RATE : BIZ_LOAN_RATE)) : '，生意沒了但貸款還要繼續還'}。</p>` : ''}<div class="hint">📘 ${esc(c.lesson)}</div>`, foot);
   }
   const card = pd.card;
   const title = pd.kind === 'doodad' ? `${esc(card.name)}<div class="num" style="color:var(--red)">${fmt(-card.cost)}</div>` : esc(card.text);
@@ -1252,3 +1265,11 @@ async function showAdmin(tab = 'overview') {
   document.querySelectorAll('[data-at]').forEach(b => b.onclick = () => showAdmin(b.dataset.at));
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('確定要刪除這則留言嗎？刪除後無法復原。')) return; await G.cloud.deleteFeedback(b.dataset.del); toast('已刪除'); showAdmin(tab); });
 }
+
+// 即時股市每 30 秒換一次價格：到了就更新畫面（正在搜尋股票時不打斷輸入）
+setInterval(() => {
+  const s = G.shown; if (!s || !s.settings || !s.settings.liveMarket || s.phase === 'over') return;
+  const j = MKT.marketTime(Date.now()).j; if (j === G.lastTick) return;
+  if (document.activeElement && document.activeElement.id === 'sq') return;
+  renderGame();
+}, 2000);

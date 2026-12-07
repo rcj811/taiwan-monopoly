@@ -138,12 +138,12 @@ t('機會／命運卡：確認前不生效、不能結束回合', () => {
   assert.ok(applyAction(x, 0, { type: 'endTurn' }, 0));
   assert.equal(applyAction(x, 0, { type: 'ack' }, 0), null); assert.notEqual(x.phase, 'card');
 });
-t('貸款買地：頭期 30%，房貸每月付 1% 列入支出', () => {
+t('貸款買地：頭期 30%，房貸年利率 2.4%（每月 0.2%）列入支出', () => {
   const s = g(); s.phase = 'decide'; s.pending = { kind: 'buyCity', tile: 39 };
   const c0 = s.players[0].cash; const e0 = totalExpenses(s, 0);
   assert.equal(applyAction(s, 0, { type: 'buyCity', mode: 'loan' }, 0), null);
   assert.equal(s.players[0].cash, c0 - BOARD[39].price * 0.3); assert.equal(s.cities[39].loan, BOARD[39].price * 0.7);
-  assert.equal(totalExpenses(s, 0), e0 + BOARD[39].price * 0.7 * 0.01);
+  assert.equal(totalExpenses(s, 0), e0 + BOARD[39].price * 0.7 * 0.002);
 });
 t('貸款投資失敗：生意收掉了，貸款還要繼續還', () => {
   const card = { ...INVESTMENTS.find(c => c.name === '朋友的新創公司'), kind: 'invest' };

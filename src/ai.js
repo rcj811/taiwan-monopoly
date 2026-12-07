@@ -1,7 +1,7 @@
 // 電腦玩家：依難度決定下一個動作（每次只回傳一個動作）
-import { BOARD, STOCKS, LOT, REGION_TILES, MAX_LEVEL, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, WAN } from './data.js';
+import { BOARD, STOCKS, LOT, REGION_TILES, MAX_LEVEL, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, WAN, MORT_LOAN_RATE } from './data.js';
 import {
-  cashflow, loanCapacity, ownedCities, ownsRegion, buildCost, STOCK_BY_ID, cityRent, citySaleValue,
+  cashflow, loanCapacity, ownedCities, ownsRegion, buildCost, STOCK_BY_ID, cityRent, citySaleValue, paymentRoom, assetLoanRate, assetSaleValue,
 } from './engine.js';
 
 // 簡單的可重現亂數（不影響遊戲亂數）
@@ -10,9 +10,10 @@ function chance(s, pi, salt) {
   return x - Math.floor(x);
 }
 
-// 投資的期望值：五年內拿回的錢 ÷ 投入
+// 投資的期望值：五年內拿回的錢（現金流＋一次拿回＋五年後資產還值多少）÷ 投入
 export function investEV(card) {
-  const o = r => (r.payout || 0) + (r.cashflow || 0) * 60 + (r.extra || 0);
+  const residual = card.asset === 're' ? 0.9 : card.asset === 'paper' ? 0.5 : 0.3;
+  const o = r => (r.payout || 0) + (r.cashflow || 0) * 60 + (r.extra || 0) + (r.cashflow ? card.cost * residual : 0);
   return (card.p * o(card.win) + (1 - card.p) * o(card.lose)) / card.cost;
 }
 
@@ -25,6 +26,15 @@ export function aiAction(s, pi) {
 
   if (s.phase === 'role') return { type: 'drawRole' };
   if (s.phase === 'card') return { type: 'ack' };
+  // 現金不夠但有股票：先賣股票湊錢（股票隨時都能賣），湊得到才回傳賣股動作
+  const stockCash = STOCKS.reduce((t, st) => t + (p.stocks[st.id] || 0) * s.stocks[st.id], 0);
+  const raise = need => {
+    if (p.cash >= need || p.cash + stockCash * 0.98 < need) return null;
+    const held = STOCKS.filter(st => (p.stocks[st.id] || 0) >= LOT).sort((a, b) => p.stocks[b.id] * s.stocks[b.id] - p.stocks[a.id] * s.stocks[a.id]);
+    const st = held[0]; if (!st) return null;
+    const lotV = LOT * s.stocks[st.id]; const lots = Math.min(p.stocks[st.id] / LOT, Math.ceil((need - p.cash) / lotV));
+    return { type: 'sellStock', id: st.id, lots };
+  };
 
   if (s.phase === 'decide') {
     const pd = s.pending;
@@ -32,10 +42,14 @@ export function aiAction(s, pi) {
       case 'buyCity': {
         const t = BOARD[pd.tile];
         if (lv === 'easy') return p.cash - t.price >= keep && chance(s, pi, 1) < 0.75 ? { type: 'buyCity', mode: 'cash' } : { type: 'pass' };
+        // 會用槓桿：租金報酬率高於房貸利率，手上現金不多時寧可貸款買、把現金留著買更多
+        const loanOK = t.price * 0.7 * MORT_LOAN_RATE <= paymentRoom(s, pi);
+        if (lv !== 'easy' && loanOK && p.cash - t.price < keep * 4 && p.cash - t.price * 0.3 >= keep) return { type: 'buyCity', mode: 'loan' };
         if (p.cash - t.price >= keep) return { type: 'buyCity', mode: 'cash' };
+        { const r = raise(t.price + keep); if (r) return r; }
         // 現金不夠全額：頭期 30% 付得起、每月現金流也撐得住，就貸款買
         const loan = t.price * 0.7;
-        if (lv !== 'easy' && p.cash - t.price * 0.3 >= keep && cashflow(s, pi) - loan * 0.01 > 0) return { type: 'buyCity', mode: 'loan' };
+        if (lv !== 'easy' && p.cash - t.price * 0.3 >= keep && loan * MORT_LOAN_RATE <= paymentRoom(s, pi)) return { type: 'buyCity', mode: 'loan' };
         // 能湊齊同色區的地，困難電腦願意借錢買
         const group = t.type === 'city' ? REGION_TILES[t.region] : [];
         const mine = group.filter(i => s.cities[i] && s.cities[i].owner === pi).length;
@@ -45,16 +59,19 @@ export function aiAction(s, pi) {
       case 'build': {
         const cost = buildCost(pd.tile);
         if (lv === 'easy') return { type: 'buildHere', accept: p.cash - cost > keep && chance(s, pi, 6) < 0.6 };
-        return { type: 'buildHere', accept: p.cash - cost >= keep * (lv === 'hard' ? 1 : 1.5) };
+        const need = cost + keep * (lv === 'hard' ? 1 : 1.5);
+        { const r = raise(need); if (r) return r; }
+        return { type: 'buildHere', accept: p.cash >= need };
       }
       case 'invest': {
         const c = pd.card;
         if (lv === 'easy') return { type: 'invest', accept: p.cash - c.cost >= keep && chance(s, pi, 7) < 0.5 };
         if (c.scam) return { type: 'invest', accept: false };
         const ev = investEV(c);
-        if (ev < (lv === 'hard' ? 1.25 : 1.4)) return { type: 'invest', accept: false };
+        if (ev < (lv === 'hard' ? 1.2 : 1.3)) return { type: 'invest', accept: false };
         if (p.cash - c.cost >= keep) return { type: 'invest', accept: true, mode: 'cash' };
-        if (lv === 'hard' && p.cash - c.cost * 0.3 >= keep && cashflow(s, pi) - c.cost * 0.7 * 0.01 > 0) return { type: 'invest', accept: true, mode: 'loan' };
+        { const r = raise(c.cost + keep); if (r) return r; }
+        if (p.cash - c.cost * 0.3 >= keep && c.cost * 0.7 * assetLoanRate({ kind: c.asset === 're' ? 're' : 'biz' }) <= paymentRoom(s, pi)) return { type: 'invest', accept: true, mode: 'loan' };
         return { type: 'invest', accept: false };
       }
       case 'doodad': return { type: 'doodad', mode: p.cash >= pd.card.cost + keep ? 'cash' : 'installment' };
@@ -79,7 +96,7 @@ export function aiAction(s, pi) {
       if (free != null) return { type: 'mortgage', tile: free };
       const sellable = mine.filter(i => citySaleValue(s, i) > 0).sort((a, b) => cityRent(s, a) - cityRent(s, b))[0];
       if (sellable != null) return { type: 'sellCity', tile: sellable };
-      const asset = p.assets.find(a => (a.kind === 're' ? a.cost * 0.9 - a.mortgage : a.cost * 0.6) > 0);
+      const asset = p.assets.find(a => assetSaleValue(s, pi, a) > 0);   // 跟規則用同一個算法，賣了要倒貼的不賣
       if (asset) return { type: 'sellAsset', id: asset.id };
       if (cap > 0) return { type: 'loan', amount: cap };
       return { type: 'bankrupt' };

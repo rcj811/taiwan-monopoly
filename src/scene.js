@@ -54,7 +54,7 @@ function woodTexture() {
   t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-function boardTexture(goal = '被動月收入先到 100 萬就贏！') {
+function boardTexture(goal = '被動收入超過每月支出就贏！') {
   const S = 2048, cell = S / N;
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
   const g = cv.getContext('2d');
@@ -359,7 +359,7 @@ export class Scene3D {
     // 棋盤
     const side = new THREE.MeshStandardMaterial({ color: '#2d4a3e', roughness: 0.8 });
     const top = new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 });
-    this.boardTop = top; this.goalText = '被動月收入先到 100 萬就贏！';
+    this.boardTop = top; this.goalText = '被動收入超過每月支出就贏！';
     const board = new THREE.Mesh(new THREE.BoxGeometry(N * CELL, BOARD_H, N * CELL), [side, side, top, side, side, side]);
     board.position.y = BOARD_H / 2; board.receiveShadow = true; board.castShadow = true; sc.add(board);
     // 中央兩疊卡片：機會、命運

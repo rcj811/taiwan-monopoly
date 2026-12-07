@@ -2,12 +2,14 @@
 import {
   BOARD, REGIONS, REGION_TILES, PROFESSIONS, STOCKS, LOT, SMALL_DEALS, BIG_DEALS, DOODADS, MARKETS, FATES, CHANCES, INVESTMENTS,
   BUILD_COST_RATE, MAX_LEVEL, LOAN_RATE, LOAN_UNIT, STATION_TILES, UTILITY_TILES, STATION_TOLLS, UTILITY_MULT,
-  RENT_RATE, START_CASH, BAIL, PASSIVE_GOAL, MORTGAGE_RATE, UNMORTGAGE_RATE, JAIL, WAN, CITY_LOAN_DOWN,
+  RENT_YIELD, REGION_RENT_BONUS, START_CASH, BAIL, PASSIVE_GOAL, MORTGAGE_RATE, UNMORTGAGE_RATE, JAIL, WAN, CITY_LOAN_DOWN,
+  MORT_LOAN_RATE, BIZ_LOAN_RATE, CREDIT_MULT, DSR_MAX,
 } from './data.js';
+import { pricesAt } from './market.js';
 import { STOCK_BY_ID as SBI, FREQ, SECTORS, COMPANY_EVENTS, SECTOR_EVENTS, MARKET_EVENTS } from './stocks.js';
 
 // 機會牌 = 大富翁事件 + 投資機會（約一半）
-export const CHANCE_DECK = [...CHANCES, ...INVESTMENTS.map(x => ({ ...x, kind: 'invest' }))];
+export const CHANCE_DECK = [...CHANCES, ...INVESTMENTS.map(x => ({ ...x, kind: 'invest' })), ...INVESTMENTS.map(x => ({ ...x, kind: 'invest' }))];
 export const PLAYER_COLORS = ['#d23b3b', '#2b6cb0', '#2f9e55', '#e0a21e', '#8a4fc9', '#e0607e'];
 export const STOCK_BY_ID = SBI;
 const ROUNDS_PER_MONTH = 6;   // 約走完一圈 = 一個月
@@ -49,11 +51,26 @@ export function cityToll(s, i, dice = 7) {
   const lv = c ? c.level : 0;
   return lv === 0 && c && ownsRegion(s, c.owner, t.region) ? t.tolls[0] * 2 : t.tolls[lv];
 }
-// 每月租金（被動收入）= 過路費 × 5%
+// 每月租金（被動收入）= 地產價值 × 月租金報酬率；買齊同一區加成，車站擁有越多座越好租
+export function rentYield(s, i, level) {
+  const t = BOARD[i]; const c = s.cities[i];
+  let y = RENT_YIELD[t.type === 'city' ? (level ?? (c ? c.level : 0)) : 0];
+  if (t.type === 'city' && c && ownsRegion(s, c.owner, t.region)) y *= REGION_RENT_BONUS;
+  if (t.type === 'station' && c) y *= 1 + 0.25 * (ownerCount(s, STATION_TILES, c.owner) - 1);
+  return y;
+}
 export function cityRent(s, i) {
   const c = s.cities[i]; if (!c || c.mortgaged) return 0;
-  return Math.round(cityToll(s, i) * RENT_RATE / 100) * 100;
+  return Math.round(cityValue(s, i) * rentYield(s, i) / 100) * 100;
 }
+export function taxDue(s, pi, t) {
+  if (t.tax === 'income') return Math.round(monthlyIncome(s, pi) * 12 * 0.05 / 100) * 100;
+  if (t.tax === 'property') return Math.max(5000, Math.round(ownedCities(s, pi).reduce((v, i) => v + cityValue(s, i), 0) * 0.005 / 100) * 100);
+  return t.amount || 0;
+}
+// 每個人的被動收入目標：有設定固定金額就用那個，否則是「超過自己每月總支出」
+export const passiveTarget = (s, pi) => (s.settings.passiveGoal > 0 ? s.settings.passiveGoal : totalExpenses(s, pi));
+export const assetLoanRate = a => (a.kind === 're' ? MORT_LOAN_RATE : BIZ_LOAN_RATE);
 export const buildCost = i => Math.round(BOARD[i].price * BUILD_COST_RATE);
 export function cityValue(s, i) { const c = s.cities[i]; if (c && c.mortgaged) return Math.round(BOARD[i].price * MORTGAGE_RATE); return BOARD[i].price + (c ? c.level * buildCost(i) : 0); }
 export const ownedCities = (s, pi) => Object.keys(s.cities).map(Number).filter(i => s.cities[i].owner === pi);
@@ -71,16 +88,16 @@ export function incomeBreakdown(s, pi) {
 export function expenseBreakdown(s, pi) {
   const p = s.players[pi];
   const items = [{ name: '稅金', v: p.tax }];
-  if (p.homeLoan > 0) items.push({ name: '房貸', v: p.homeLoanPay });
-  if (p.carLoan > 0) items.push({ name: '車貸', v: p.carPay });
-  if (p.cardDebt > 0) items.push({ name: '信用卡', v: p.cardPay });
+  if (p.homeLoan > 0) items.push({ name: '房貸', v: p.homeLoanPay, debt: true });
+  if (p.carLoan > 0) items.push({ name: '車貸', v: p.carPay, debt: true });
+  if (p.cardDebt > 0) items.push({ name: '信用卡', v: p.cardPay, debt: true });
   items.push({ name: '生活費', v: p.otherExp });
   if (p.children) items.push({ name: `小孩 ×${p.children}`, v: p.children * p.childExp });
-  if (p.bankLoan) items.push({ name: '銀行借款利息', v: Math.round(p.bankLoan * LOAN_RATE) });
+  if (p.bankLoan) items.push({ name: '銀行信貸利息', v: Math.round(p.bankLoan * LOAN_RATE), debt: true });
   for (const i of ownedCities(s, pi)) {
-    const c = s.cities[i]; if (c.loan) items.push({ name: BOARD[i].name + ' 房貸', v: Math.round(c.loan * LOAN_RATE) });
+    const c = s.cities[i]; if (c.loan) items.push({ name: BOARD[i].name + ' 房貸', v: Math.round(c.loan * MORT_LOAN_RATE), debt: true });
   }
-  for (const a of p.assets) if (a.loanPay && a.mortgage) items.push({ name: a.name + ' 貸款', v: Math.round(a.mortgage * LOAN_RATE) });
+  for (const a of p.assets) if (a.loanPay && a.mortgage) items.push({ name: a.name + ' 貸款', v: Math.round(a.mortgage * assetLoanRate(a)), debt: true });
   return items;
 }
 const sum = a => a.reduce((t, x) => t + x.v, 0);
@@ -152,13 +169,20 @@ export function balanceSheet(s, pi) {
     expenses: expenseBreakdown(s, pi), expenseTotal: totalExpenses(s, pi), cashflow: cashflow(s, pi),
   };
 }
-export const loanCapacity = (s, pi) => Math.max(0, Math.floor(cashflow(s, pi) / LOAN_RATE / LOAN_UNIT) * LOAN_UNIT);
+// ---------- 銀行審核 ----------
+export const monthlyIncome = (s, pi) => s.players[pi].salary + passiveIncome(s, pi);
+export const debtPayments = (s, pi) => expenseBreakdown(s, pi).filter(x => x.debt).reduce((t, x) => t + x.v, 0);
+// 每月還能多負擔多少還款：貸款月付總額不超過收入 60%，而且現金流不能變負
+export const paymentRoom = (s, pi) => Math.max(0, Math.min(DSR_MAX * monthlyIncome(s, pi) - debtPayments(s, pi), cashflow(s, pi)));
+// 信用貸款還能借多少：月收入 22 倍上限（扣掉已借的）與還款能力，取比較小的
+export const creditLimit = (s, pi) => Math.max(0, CREDIT_MULT * monthlyIncome(s, pi) - s.players[pi].bankLoan);
+export const loanCapacity = (s, pi) => Math.max(0, Math.floor(Math.min(creditLimit(s, pi), paymentRoom(s, pi) / LOAN_RATE) / LOAN_UNIT) * LOAN_UNIT);
 
 // ---------- 建立遊戲 ----------
 // seats: [{name, ai:false|'easy'|'normal'|'hard', uid}]
 export function createGame(settings, seats, seed = Date.now(), now = Date.now()) {
   const s = {
-    v: 2, rng: seed | 0, settings: { winMode: 'freedom', target: 30000000, minutes: 60, passiveGoal: PASSIVE_GOAL, ...settings },
+    v: 2, rng: seed | 0, settings: { winMode: 'freedom', target: 5000000, minutes: 60, passiveGoal: PASSIVE_GOAL, ...settings },
     players: [], cities: {}, stocks: {}, decks: {}, cur: 0, phase: 'roll', pending: null,
     round: 1, turnActs: 0, seq: 0, fx: [], log: [], winner: null, startedAt: now,
   };
@@ -362,8 +386,8 @@ function checkWin(s) {
   if (act.length === 0) return setWinner(s, 0, '');
   const st = s.settings;
   if (st.winMode === 'freedom') {
-    const f = act.find(i => passiveIncome(s, i) >= st.passiveGoal);
-    if (f != null) return setWinner(s, f, `被動月收入最先達到 ${wan(st.passiveGoal)}！富爸爸模式即將開放。`);
+    const f = act.find(i => s.players[i].prof && passiveTarget(s, i) > 0 && passiveIncome(s, i) >= passiveTarget(s, i));
+    if (f != null) return setWinner(s, f, st.passiveGoal > 0 ? `被動月收入最先達到 ${wan(st.passiveGoal)}！富爸爸模式即將開放。` : `被動收入 ${wan(passiveIncome(s, f))} 超過每月總支出 ${wan(totalExpenses(s, f))}，最先擺脫老鼠賽跑！富爸爸模式即將開放。`);
   }
   if (st.winMode === 'netWorth') {
     const w = act.find(i => netWorth(s, i) >= st.target);
@@ -389,8 +413,9 @@ function nextTurn(s, now) {
 }
 function onNewRound(s, now) {
   s.round++;
-  if (rand(s) < 0.6) marketEvent(s);
-  if ((s.round - 1) % ROUNDS_PER_MONTH === 0) { s.month++; monthlyMarket(s); }
+  const live = s.settings.liveMarket;   // 即時股市由時間決定，這裡不再自己變動股價
+  if (!live && rand(s) < 0.6) marketEvent(s);
+  if ((s.round - 1) % ROUNDS_PER_MONTH === 0) { s.month++; if (!live) monthlyMarket(s); }
   const st = s.settings;
   if (st.winMode === 'time' && now - s.startedAt >= st.minutes * 60000) {
     const w = richest(s); return setWinner(s, w, `時間到！總資產最高（${wan(netWorth(s, w))}）。`);
@@ -422,10 +447,17 @@ function land(s, pi, dice = 7, tollMult = 1) {
       } else log(s, `${p.name}：回到自己的${t.name}`, pi);
       break;
     }
-    case 'tax': log(s, `🧾 ${p.name}：繳${t.name} ${fmt(t.amount)}`, pi); fx(s, { t: 'tax', p: pi, amount: t.amount, name: t.name }); forcePay(s, pi, t.amount); break;
+    case 'tax': {
+      // 所得稅：年度結算補繳＝年收入（薪水＋被動收入）× 5%；房屋稅：地產價值 × 0.5%（最少 5,000）
+      const amt = taxDue(s, pi, t);
+      log(s, `🧾 ${p.name}：繳${t.name} ${fmt(amt)}（${t.tax === 'income' ? '年收入的 5%' : '地產價值的 0.5%'}）`, pi);
+      fx(s, { t: 'tax', p: pi, amount: amt, name: t.name }); forcePay(s, pi, amt); break;
+    }
     case 'chance': case 'fate': {
       const deck = t.type === 'chance' ? CHANCE_DECK : FATES;
-      const card = { ...draw(s, t.type, deck) };
+      let card = { ...draw(s, t.type, deck) };
+      // 即時股市是大家共用的，一局遊戲的卡片不能改變股價：抽到股價卡就換一張
+      for (let k = 0; k < 8 && s.settings.liveMarket && card.kind === 'stockMove'; k++) card = { ...draw(s, t.type, deck) };
       log(s, card.kind === 'invest' ? `💡 ${p.name}：抽到投資機會「${card.name}」，要投入 ${fmt(card.cost)}` : `${t.type === 'chance' ? '❓' : '🎴'} ${p.name}：抽到${t.name}「${card.text}」`, pi);
       fx(s, { t: 'card', deck: t.type, text: card.text });
       s.phase = 'card'; s.pending = { kind: t.type, card }; break;
@@ -548,6 +580,7 @@ function market(s, pi, card) {
 const ANYTIME = new Set(['buyStock', 'sellStock']);
 export function applyAction(s, pi, a, now = Date.now()) {
   if (s.phase === 'over') return '遊戲已結束';
+  if (s.settings.liveMarket) s.stocks = pricesAt(now);   // 全站共用的即時股市
   if (ANYTIME.has(a.type)) {   // 股票隨時可以買賣，不用等輪到自己
     const p = s.players[pi]; if (!p || p.out) return '你已經出局了';
     if (s.phase === 'role') return '還沒開始';
@@ -643,10 +676,10 @@ function decide(s, pi, p, a) {
       const t = BOARD[pd.tile];
       if (a.mode === 'loan') {
         const down = Math.round(t.price * CITY_LOAN_DOWN); const loan = t.price - down;
-        if (loan * LOAN_RATE > cashflow(s, pi)) return '每月現金流不夠付房貸，不能貸款買';
+        if (loan * MORT_LOAN_RATE > paymentRoom(s, pi)) return '銀行審核沒通過：每月還款能力不夠（貸款月付不能超過收入 60%，現金流也不能變負）';
         if (!spend(s, pi, down)) return '頭期款不夠，借款額度也不足';
         s.cities[t.i] = { owner: pi, level: 0, loan, mortgaged: false };
-        log(s, `🏠 ${p.name}：貸款買下${t.name}（頭期 ${fmt(down)}，房貸 ${fmt(loan)}，每月付 ${fmt(loan * LOAN_RATE)}）`, pi);
+        log(s, `🏠 ${p.name}：貸款買下${t.name}（頭期 ${fmt(down)}，房貸 ${fmt(loan)}，年利率 2.4%，每月付 ${fmt(loan * MORT_LOAN_RATE)}）`, pi);
       } else {
         if (!spend(s, pi, t.price)) return '現金不夠，借款額度也不足';
         s.cities[t.i] = { owner: pi, level: 0, loan: 0, mortgaged: false };
@@ -662,7 +695,7 @@ function decide(s, pi, p, a) {
       // 全額投資，或貸款投資（頭期 30%，其餘向銀行貸款，每月付 1%）
       const useLoan = a.mode === 'loan';
       const loan = useLoan ? Math.round(c.cost * (1 - CITY_LOAN_DOWN) / 10000) * 10000 : 0;
-      if (useLoan && loan * LOAN_RATE > cashflow(s, pi)) return '每月現金流不夠付貸款，不能貸款投資';
+      if (useLoan && loan * assetLoanRate({ kind: c.asset === 're' ? 're' : 'biz' }) > paymentRoom(s, pi)) return '銀行審核沒通過：每月還款能力不夠，不能貸款投資';
       if (!spend(s, pi, c.cost - loan)) return '錢不夠，借款額度也不足';
       const ok = rand(s) < c.p; const r = ok ? c.win : c.lose;
       if (r.extra) forcePay(s, pi, -r.extra);
@@ -702,7 +735,7 @@ function decide(s, pi, p, a) {
       if (!a.accept) { log(s, `${p.name}：放棄這個投資機會`, pi); return done(); }
       if (c.kind === 'stock') {
         const lots = Math.max(1, Math.floor(a.lots || 1));
-        s.stocks[c.stock] = c.price;
+        if (!s.settings.liveMarket) s.stocks[c.stock] = c.price;
         const cost = lots * LOT * c.price;
         if (!spend(s, pi, cost)) { s.turnActs = s.turnActs; return '錢不夠買這麼多張'; }
         p.stocks[c.stock] = (p.stocks[c.stock] || 0) + lots * LOT; addCost(p, c.stock, cost);

@@ -5,6 +5,7 @@ import {
   expenseBreakdown, stockCost, stockValue, loanCapacity, cityToll, buildCost, fmt,
 } from '../src/engine.js';
 import { aiAction } from '../src/ai.js';
+import { pricesAt, MARKET_EPOCH } from '../src/market.js';
 import { BOARD, LOT, MAX_LEVEL, LOAN_RATE, STOCKS } from '../src/data.js';
 
 let fails = 0; const failMsgs = [];
@@ -42,7 +43,7 @@ function audit(s, where) {
     const exp = expenseBreakdown(s, i).reduce((t, x) => t + x.v, 0);
     if (!close(exp, totalExpenses(s, i))) bad(`${where} ${p.name} 支出加總不一致`);
     if (!close(cashflow(s, i), p.salary + inc - exp)) bad(`${where} ${p.name} 每月現金流 ≠ 薪水 + 被動收入 − 支出`);
-    if (p.bankLoan && !expenseBreakdown(s, i).some(x => x.name === '銀行借款利息' && close(x.v, p.bankLoan * LOAN_RATE))) bad(`${where} ${p.name} 有借款但支出沒有利息`);
+    if (p.bankLoan && !expenseBreakdown(s, i).some(x => x.name === '銀行信貸利息' && close(x.v, p.bankLoan * LOAN_RATE))) bad(`${where} ${p.name} 有借款但支出沒有利息`);
     for (const v of [b.net, b.assetTotal, b.liabTotal, b.passive, b.cashflow]) if (!num(v)) bad(`${where} ${p.name} 報表出現 NaN`);
   });
 }
@@ -50,15 +51,16 @@ function audit(s, where) {
 // ---------- 1. 大量對戰：每一步都檢查 ----------
 const N = +process.argv[2] || 120;
 let steps = 0, games = 0, timeouts = 0, tollChecks = 0;
-for (const mode of ['freedom', 'netWorth', 'time']) {
-  for (let g = 0; g < N / 3; g++) {
-    const s = createGame({ winMode: mode, target: 30000000, minutes: 60 }, ['hard', 'normal', 'easy', 'normal'].map((l, k) => ({ name: 'P' + k, ai: l })), g * 104729 + 17, 0);
+for (const mode of ['freedom', 'netWorth', 'time', 'live']) {
+  for (let g = 0; g < N / 4; g++) {
+    const live = mode === 'live';
+    const s = createGame({ winMode: live ? 'freedom' : mode, target: 5000000, minutes: 60, liveMarket: live }, ['hard', 'normal', 'easy', 'normal'].map((l, k) => ({ name: 'P' + k, ai: l })), g * 104729 + 17, 0);
     let n = 0; const T0 = 0;
     while (s.phase !== 'over' && n < 15000) {
       const a = aiAction(s, s.cur);
       const before = s.players.map(p => p.cash);
       const loans = s.players.map(p => p.bankLoan); const logN = s.log.length, lastLog = s.log.at(-1);
-      const now = mode === 'time' ? T0 + n * 2000 : 0;
+      const now = live ? MARKET_EPOCH + 86400000 * 300 + n * 7000 : mode === 'time' ? T0 + n * 2000 : 0;
       const e = applyAction(s, s.cur, a, now);
       if (e) { applyAction(s, s.cur, s.phase === 'decide' ? { type: 'pass' } : { type: 'endTurn' }, now); }
       // 過路費：付的人和收的人金額一樣（排除同一步裡借錢、領薪等其他現金變動）
@@ -69,6 +71,7 @@ for (const mode of ['freedom', 'netWorth', 'time']) {
         const bail = newLogs.some(l => /付保釋金|繳保釋金|保釋金.*出獄|被迫付保釋/.test(l.t)) ? 100000 : 0; // 同一步付了保釋金
         if (f.to !== f.p) { tollChecks++; if (!close(dOwner, f.amount) || !close(-dPay - bail, f.amount)) { bad(`過路費不平衡：付 ${-dPay}（含保釋金 ${bail}），收 ${dOwner}，應為 ${f.amount}`); if (process.env.DBG) console.log('\n', newLogs.map(l => l.t).join('\n '), '\nfx', JSON.stringify(s.fx)); } }
       }
+      if (live) { const px = pricesAt(now); for (const k in px) if (px[k] !== s.stocks[k]) { bad(`即時股市沒有同步：${k} ${s.stocks[k]} vs ${px[k]}`); break; } }
       audit(s, `[${mode} 第${g}局 第${s.round}輪]`); n++; steps++;
     }
     if (s.phase !== 'over') { timeouts++; if (timeouts < 4) console.log(`\n沒下完：${mode} 第${g}局 第${s.round}輪 phase=${s.phase} 淨資產`, s.players.map((p, k) => p.out ? '出局' : Math.round(netWorth(s, k) / 10000) + '萬').join(',')); }
