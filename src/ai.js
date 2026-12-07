@@ -1,7 +1,7 @@
 // 電腦玩家：依難度決定下一個動作（每次只回傳一個動作）
 import { BOARD, STOCKS, LOT, REGION_TILES, MAX_LEVEL, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, WAN } from './data.js';
 import {
-  cashflow, loanCapacity, ownedCities, ownsRegion, buildCost, STOCK_BY_ID, cityRent,
+  cashflow, loanCapacity, ownedCities, ownsRegion, buildCost, STOCK_BY_ID, cityRent, citySaleValue,
 } from './engine.js';
 
 // 簡單的可重現亂數（不影響遊戲亂數）
@@ -74,8 +74,11 @@ export function aiAction(s, pi) {
       const mine = ownedCities(s, pi);
       const built = mine.filter(i => s.cities[i].level).sort((a, b) => cityRent(s, a) - cityRent(s, b))[0];
       if (built != null) return { type: 'sellHouse', tile: built };
-      const free = mine.filter(i => !s.cities[i].mortgaged).sort((a, b) => cityRent(s, a) - cityRent(s, b))[0];
+      // 只能抵押沒有房貸的空地；有房貸的地改成賣回銀行（扣掉房貸後還拿得回錢才賣）
+      const free = mine.filter(i => !s.cities[i].mortgaged && !s.cities[i].loan && !s.cities[i].level).sort((a, b) => cityRent(s, a) - cityRent(s, b))[0];
       if (free != null) return { type: 'mortgage', tile: free };
+      const sellable = mine.filter(i => citySaleValue(s, i) > 0).sort((a, b) => cityRent(s, a) - cityRent(s, b))[0];
+      if (sellable != null) return { type: 'sellCity', tile: sellable };
       const asset = p.assets.find(a => (a.kind === 're' ? a.cost * 0.9 - a.mortgage : a.cost * 0.6) > 0);
       if (asset) return { type: 'sellAsset', id: asset.id };
       if (cap > 0) return { type: 'loan', amount: cap };

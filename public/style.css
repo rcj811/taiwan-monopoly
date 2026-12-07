@@ -270,3 +270,5 @@ button.sm{padding:4px 10px;font-size:13px;min-height:0}
 .atable{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
 .atable th,.atable td{border-bottom:1px solid #e6dccb;padding:6px 8px;text-align:left}
 .atable th{background:#efe4d1}
+.loanwarn{background:#fff1d6;border:1px solid #e0a43a;color:#7a4a00;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
+.ledger.pos{margin-top:6px}

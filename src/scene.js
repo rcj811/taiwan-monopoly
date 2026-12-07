@@ -54,7 +54,7 @@ function woodTexture() {
   t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-function boardTexture() {
+function boardTexture(goal = '被動月收入先到 100 萬就贏！') {
   const S = 2048, cell = S / N;
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
   const g = cv.getContext('2d');
@@ -87,7 +87,7 @@ function boardTexture() {
   g.font = `900 ${cell * 0.95}px "Noto Sans TC","Microsoft JhengHei",sans-serif`;
   g.strokeText('台灣大富翁', S / 2, S - cell * 2.15); g.fillStyle = '#b23a2b'; g.fillText('台灣大富翁', S / 2, S - cell * 2.15);
   g.font = `700 ${cell * 0.32}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.lineWidth = 10;
-  g.strokeText('被動月收入先到 100 萬就贏！', S / 2, S - cell * 1.45); g.fillStyle = '#2d4a3e'; g.fillText('被動月收入先到 100 萬就贏！', S / 2, S - cell * 1.45);
+  g.strokeText(goal, S / 2, S - cell * 1.45); g.fillStyle = '#2d4a3e'; g.fillText(goal, S / 2, S - cell * 1.45);
   g.font = `700 ${cell * 0.26}px "Noto Sans TC",sans-serif`; g.fillStyle = '#8a6d3b'; g.fillText('～ 夜 市 ～', S / 2, cell * 1.6);
   // 卡片放置區
   const slot = (x, y, label, color) => {
@@ -359,6 +359,7 @@ export class Scene3D {
     // 棋盤
     const side = new THREE.MeshStandardMaterial({ color: '#2d4a3e', roughness: 0.8 });
     const top = new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 });
+    this.boardTop = top; this.goalText = '被動月收入先到 100 萬就贏！';
     const board = new THREE.Mesh(new THREE.BoxGeometry(N * CELL, BOARD_H, N * CELL), [side, side, top, side, side, side]);
     board.position.y = BOARD_H / 2; board.receiveShadow = true; board.castShadow = true; sc.add(board);
     // 中央兩疊卡片：機會、命運
@@ -581,6 +582,12 @@ export class Scene3D {
     this.camera.updateProjectionMatrix(); this.dirty = true;
   }
 
+  // 棋盤上的勝利條件文字跟著這局的設定
+  setGoalText(text) {
+    if (!this.boardTop || text === this.goalText) return;
+    this.goalText = text; const old = this.boardTop.map;
+    this.boardTop.map = boardTexture(text); this.boardTop.needsUpdate = true; if (old) old.dispose();
+  }
   setLowPower(on) {
     this.lowPower = on;
     this.renderer.shadowMap.enabled = !on; this.sun.castShadow = !on;

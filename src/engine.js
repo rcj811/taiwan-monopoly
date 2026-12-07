@@ -87,6 +87,20 @@ const sum = a => a.reduce((t, x) => t + x.v, 0);
 export const passiveIncome = (s, pi) => sum(incomeBreakdown(s, pi));
 export const totalExpenses = (s, pi) => sum(expenseBreakdown(s, pi));
 export const cashflow = (s, pi) => s.players[pi].salary + passiveIncome(s, pi) - totalExpenses(s, pi);
+// 持股成本（平均成本法）：p.cost[代號] = 目前持股的總買進成本
+export function stockCost(s, pi, id) {
+  const p = s.players[pi]; const sh = p.stocks[id] || 0; if (!sh) return 0;
+  const c = p.cost && p.cost[id]; return c > 0 ? c : Math.round(sh * s.stocks[id]); // 舊存檔沒有成本紀錄：以現價當成本
+}
+function addCost(p, id, amt) { p.cost = p.cost || {}; p.cost[id] = (p.cost[id] || 0) + amt; }
+// 賣出 shares 股，回傳這些股票的成本（依平均成本），並從總成本中扣掉
+function takeCost(s, pi, id, shares) {
+  const p = s.players[pi]; const have = p.stocks[id] || 0; if (!have) return 0;
+  const total = stockCost(s, pi, id); const part = shares >= have ? total : Math.round(total * shares / have);
+  p.cost = p.cost || {}; p.cost[id] = total - part; if (shares >= have) delete p.cost[id];
+  return part;
+}
+const pnlTxt = v => (v >= 0 ? `賺 ${fmt(v)}` : `賠 ${fmt(-v)}`);
 export const stockValue = (s, pi) => STOCKS.reduce((t, st) => t + (s.players[pi].stocks[st.id] || 0) * s.stocks[st.id], 0);
 
 export function liabilities(s, pi) {
@@ -162,7 +176,7 @@ export function createGame(settings, seats, seed = Date.now(), now = Date.now())
       name: seat.name, uid: seat.uid || null, ai: seat.ai || false, color: PLAYER_COLORS[idx],
       prof: null, profName: '尚未抽職業', salary: 0, tax: 0, homeLoanPay: 0, carPay: 0, cardPay: 0, otherExp: 0, childExp: 0,
       homeLoan: 0, carLoan: 0, cardDebt: 0, bankLoan: 0, children: 0, cash: 0, pos: 0, skip: 0, charity: 0,
-      assets: [], stocks: {}, out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0, jail: 0, jailFree: 0, month: 0,
+      assets: [], stocks: {}, cost: {}, out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0, jail: 0, jailFree: 0, month: 0,
     });
   });
   if (seats.every(x => x.prof)) {
@@ -230,14 +244,14 @@ export function maxRaise(s, pi) {
   const p = s.players[pi];
   let v = stockValue(s, pi) + loanCapacity(s, pi);
   for (const a of p.assets) v += Math.max(0, assetSaleValue(s, pi, a));
-  for (const i of ownedCities(s, pi)) { const c = s.cities[i]; v += c.level * Math.round(buildCost(i) / 2) + (c.mortgaged ? 0 : Math.round(BOARD[i].price * MORTGAGE_RATE)); }
+  for (const i of ownedCities(s, pi)) { const c = s.cities[i]; v += c.level * Math.round(buildCost(i) / 2) + (c.mortgaged ? 0 : c.loan ? Math.max(0, Math.round(BOARD[i].price * 0.7) - c.loan) : Math.round(BOARD[i].price * MORTGAGE_RATE)); }
   return v;
 }
 function liquidateOne(s, pi) {
   const p = s.players[pi];
   for (const st of STOCKS) {
     const sh = p.stocks[st.id];
-    if (sh) { const v = Math.round(sh * s.stocks[st.id]); p.cash += v; p.stocks[st.id] = 0; log(s, `${p.name}：被迫賣掉 ${st.name} 股票，拿回 ${fmt(v)}`, pi); return true; }
+    if (sh) { const v = Math.round(sh * s.stocks[st.id]); const pnl = v - takeCost(s, pi, st.id, sh); p.cash += v; p.stocks[st.id] = 0; log(s, `${p.name}：被迫賣掉 ${st.name} 股票，拿回 ${fmt(v)}（${pnlTxt(pnl)}）`, pi); return true; }
   }
   if (p.assets.length) {
     const a = p.assets.shift(); const v = Math.round(a.down * 0.5) - (a.loanPay ? a.mortgage : 0);
@@ -260,7 +274,7 @@ function bankrupt(s, pi) {
   const p = s.players[pi];
   p.out = true; p.cash = 0;
   for (const i of ownedCities(s, pi)) delete s.cities[i];
-  p.assets = []; p.stocks = {};
+  p.assets = []; p.stocks = {}; p.cost = {};
   log(s, `💸 ${p.name}：破產出局了！`, pi);
   fx(s, { t: 'bankrupt', p: pi });
 }
@@ -508,7 +522,7 @@ function market(s, pi, card) {
     }
     case 'stockMove': {
       const ids = card.stock === 'all' ? STOCKS.map(x => x.id) : [card.stock];
-      for (const id of ids) s.stocks[id] = Math.max(1, Math.round(s.stocks[id] * (1 + card.pct)));
+      for (const id of ids) movePrice(s, id, card.pct);
       break;
     }
     case 'typhoon':
@@ -691,7 +705,7 @@ function decide(s, pi, p, a) {
         s.stocks[c.stock] = c.price;
         const cost = lots * LOT * c.price;
         if (!spend(s, pi, cost)) { s.turnActs = s.turnActs; return '錢不夠買這麼多張'; }
-        p.stocks[c.stock] = (p.stocks[c.stock] || 0) + lots * LOT;
+        p.stocks[c.stock] = (p.stocks[c.stock] || 0) + lots * LOT; addCost(p, c.stock, cost);
         log(s, `📈 ${p.name}：以 ${fmt(c.price)} 買進 ${STOCK_BY_ID[c.stock].name} ${lots} 張`, pi);
         return done();
       }
@@ -757,15 +771,17 @@ function optional(s, pi, p, a) {
       const cost = Math.round(lots * LOT * s.stocks[a.id]);
       if (p.cash < cost) return '現金不夠（買股票不能自動借錢）';
       p.cash -= cost; fx(s, { t: 'cash', p: pi, d: -cost });
-      p.stocks[a.id] = (p.stocks[a.id] || 0) + lots * LOT;
-      log(s, `📈 ${p.name}：買進 ${st.name}（${st.id}）${lots} 張，每股 $${s.stocks[a.id]}，共 ${fmt(cost)}`, pi); return null;
+      p.stocks[a.id] = (p.stocks[a.id] || 0) + lots * LOT; addCost(p, a.id, cost);
+      const avg = stockCost(s, pi, a.id) / p.stocks[a.id];
+      log(s, `📈 ${p.name}：買進 ${st.name}（${st.id}）${lots} 張，每股 $${s.stocks[a.id]}，共 ${fmt(cost)}（平均成本每股 $${avg.toFixed(2)}）`, pi); return null;
     }
     case 'sellStock': {
       const st = STOCK_BY_ID[a.id]; const lots = Math.floor(a.lots);
       if (!st || !(lots > 0) || (p.stocks[a.id] || 0) < lots * LOT) return '持股不夠';
       const get = Math.round(lots * LOT * s.stocks[a.id]);
+      const basis = takeCost(s, pi, a.id, lots * LOT); const pnl = get - basis;
       p.stocks[a.id] -= lots * LOT; p.cash += get; fx(s, { t: 'cash', p: pi, d: get });
-      log(s, `📉 ${p.name}：賣出 ${st.name}（${st.id}）${lots} 張，每股 $${s.stocks[a.id]}，拿回 ${fmt(get)}`, pi); return null;
+      log(s, `📉 ${p.name}：賣出 ${st.name}（${st.id}）${lots} 張，每股 $${s.stocks[a.id]}，拿回 ${fmt(get)}，成本 ${fmt(basis)}，${pnlTxt(pnl)}（${basis ? (pnl / basis * 100).toFixed(1) : '0.0'}%）`, pi); return null;
     }
     case 'loan': {
       const amt = Math.floor(a.amount / LOAN_UNIT) * LOAN_UNIT;
