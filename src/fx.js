@@ -51,8 +51,14 @@ function rain(emoji, n = 24) {
     stage().appendChild(c); setTimeout(() => c.remove(), 2400);
   }
 }
-const banner = (icon, title, sub, color, ms = 2200, extra = '') =>
-  add(`<div class="fxbanner" style="--c:${color}"><div class="fxicon">${icon}</div><div><div class="fxtitle">${title}</div>${sub ? `<div class="fxsub">${sub}</div>` : ''}</div></div>${extra}`, ms);
+// 畫面中間的事件橫幅：同時只顯示一個，新的事件一來就取代舊的，不在畫面上排隊，
+// 每台電腦看到的永遠是最新的那一步
+let curBanner = null;
+const banner = (icon, title, sub, color, ms = 2200, extra = '') => {
+  if (curBanner) curBanner.remove();
+  curBanner = add(`<div class="fxbanner" style="--c:${color}"><div class="fxicon">${icon}</div><div><div class="fxtitle">${title}</div>${sub ? `<div class="fxsub">${sub}</div>` : ''}</div></div>${extra}`, ms);
+  return curBanner;
+};
 
 // 依照遊戲事件播放動畫；回傳大約要等多久（毫秒）
 export function playEffects(s, events) {
