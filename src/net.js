@@ -13,17 +13,24 @@ export const FIREBASE_CONFIG = {
 };
 
 // ---------- Firebase 傳輸層 ----------
+let fbPromise = null;
+export function getFirebase() {
+  if (!fbPromise) fbPromise = (async () => {
+    const [{ initializeApp }, auth, db] = await Promise.all([
+      import('firebase/app'), import('firebase/auth'), import('firebase/database'),
+    ]);
+    const app = initializeApp(FIREBASE_CONFIG);
+    return { app, auth, db, a: auth.getAuth(app), d: db.getDatabase(app) };
+  })();
+  return fbPromise;
+}
 export async function firebaseTransport() {
-  const [{ initializeApp }, auth, db] = await Promise.all([
-    import('firebase/app'), import('firebase/auth'), import('firebase/database'),
-  ]);
-  const app = initializeApp(FIREBASE_CONFIG);
-  const a = auth.getAuth(app);
-  const cred = await auth.signInAnonymously(a);
-  const d = db.getDatabase(app);
+  const { a, auth, db, d } = await getFirebase();
+  // 已用 Google 登入就用 Google 帳號；沒有才用匿名
+  const user = a.currentUser || (await auth.signInAnonymously(a)).user;
   const r = p => db.ref(d, p);
   return {
-    uid: cred.user.uid,
+    uid: user.uid,
     get: async p => (await db.get(r(p))).val(),
     set: (p, v) => db.set(r(p), v),
     update: (p, v) => db.update(r(p), v),

@@ -9,6 +9,7 @@ import { assetSaleValue, citySaleValue, maxRaise } from './engine.js';
 import { SECTORS, FREQ } from './stocks.js';
 import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, MAX_LEVEL } from './data.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
+import { initCloud } from './cloud.js';
 import { sfx, unlock, setMusic, setSfx, audioPrefs } from './audio.js';
 import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, RENT_RATE, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
@@ -93,8 +94,52 @@ function boot() {
   scene.sync(createGame({}, [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }], 1, 0));
   Room.version = VERSION;
   let rejoin = null; try { rejoin = JSON.parse(sessionStorage.getItem('tm_rejoin') || 'null'); sessionStorage.removeItem('tm_rejoin'); } catch { /* 無法存取 */ }
+  $ui.innerHTML = '<div class="screen"><div class="card stack"><div class="title">台灣大富翁</div><div class="sub">連線中…</div></div></div>';
+  initCloud(params.get('net') === 'local').then(c => {
+    G.cloud = c;
+    if (c.user) recordLoginOnce();
+    route(rejoin);
+  }).catch(e => {
+    console.error(e);
+    $ui.innerHTML = `<div class="screen"><div class="card stack"><div class="title">台灣大富翁</div><div class="err">無法連線到伺服器，請確認網路後重新整理。</div><button class="primary" onclick="location.reload()">重新整理</button></div></div>`;
+  });
+}
+function route(rejoin) {
+  if (location.hash === '#admin') { showAdmin(); return; }
+  if (!G.cloud.user) { showLogin(rejoin); return; }
   if (rejoin) { showHome(); doJoin(rejoin.code, rejoin.password, store.get('name', '玩家')); return; }
   if (params.get('room')) showJoin(params.get('room')); else showHome();
+}
+window.addEventListener('hashchange', () => { if (G.cloud && location.hash === '#admin' && !(G.mode === 'online-game' || (G.mode === 'local' && G.shown && G.shown.phase !== 'over'))) route(); });
+function recordLoginOnce() {
+  try { if (sessionStorage.getItem('tm_login_rec') === G.cloud.user.uid) return; sessionStorage.setItem('tm_login_rec', G.cloud.user.uid); } catch { /* 無法存取 */ }
+  G.cloud.recordLogin(store.get('name', '')).catch(e => console.warn('recordLogin', e));
+}
+const inApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
+// ======================= 登入 =======================
+function showLogin(rejoin) {
+  $ui.innerHTML = `<div class="screen"><div class="card stack">
+    <div class="title">台灣大富翁</div>
+    <div class="sub">現金流 × 買地收租・學會看懂資產負債表</div>
+    <p style="margin:4px 0">請先用 Google 帳號登入再開始玩。登入只用來記錄你玩過幾局和你的留言，不會公開你的 Email。</p>
+    <button class="primary gbtn" id="glogin"><span class="g">G</span> 使用 Google 帳號登入</button>
+    ${inApp ? '<div class="err">你現在是在 LINE／Facebook 等 App 裡面開啟，Google 不允許在這裡登入。請點右上角選單，選「用預設瀏覽器開啟」（Chrome 或 Safari）再登入。</div>' : ''}
+    <div class="err" id="err"></div>
+    <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
+  </div></div>`;
+  on('glogin', async () => {
+    const b = document.getElementById('glogin'); b.disabled = true;
+    try {
+      await G.cloud.signIn();
+      if (!G.cloud.user) return; // 改用整頁跳轉登入，回來後會自動進入
+      if (!store.get('name', '')) store.set('name', G.cloud.user.name.slice(0, 12));
+      recordLoginOnce(); route(rejoin);
+    } catch (e) {
+      console.error(e); b.disabled = false;
+      const m = { 'auth/popup-closed-by-user': '登入視窗被關掉了，請再試一次', 'auth/network-request-failed': '網路連線失敗，請再試一次', 'auth/operation-not-allowed': '伺服器還沒開啟 Google 登入，請通知管理員', 'auth/unauthorized-domain': '這個網址還沒被允許登入，請通知管理員' }[e.code];
+      document.getElementById('err').textContent = m || ('登入失敗：' + (e.code || e.message || e));
+    }
+  });
 }
 
 // ======================= 首頁 =======================
@@ -106,12 +151,15 @@ function defaultName() {
   return n;
 }
 function showHome() {
+  if (!G.cloud || !G.cloud.user) { leaveRoom(); if (G.cloud) showLogin(); return; }
   leaveRoom();
   G.mode = null; G.state = null; G.shown = null;
   const name = defaultName();
   const last = store.get('lastRoom', null);
   const hasSave = !!store.get('localSave', null);
+  const u = G.cloud.user;
   $ui.innerHTML = `<div class="screen"><div class="card stack">
+    <div class="userbar">${u.photo ? `<img src="${esc(u.photo)}" alt="" referrerpolicy="no-referrer">` : '<span class="av">👤</span>'}<span class="un">${esc(u.name)}</span><button class="ghost sm" id="admin" style="display:none">🛠 後台</button><button class="ghost sm" id="logout">登出</button></div>
     <div class="title">台灣大富翁</div>
     <div class="sub">現金流 × 買地收租・學會看懂資產負債表</div>
     <div><label for="nm">你的暱稱（可以自己改）</label><input id="nm" maxlength="12" value="${esc(name)}"></div>
@@ -119,6 +167,7 @@ function showHome() {
     <button class="primary" id="local">本機遊戲（同一台輪流玩／對電腦）</button>
     <div class="row"><button id="create">建立房間</button><button id="join">加入房間</button></div>
     ${last ? `<button class="ghost" id="rejoin" style="visibility:hidden">回到上次的房間 ${esc(last.code)}</button>` : ''}
+    <button class="ghost" id="fb">💬 留言評分・告訴我們哪裡可以改進</button>
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
     <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。被動月收入最先到 100 萬的人獲勝！</div>
@@ -128,6 +177,10 @@ function showHome() {
   on('create', () => { if (nm()) showSetup('online'); });
   on('join', () => { if (nm()) showJoin(''); });
   on('resume', () => { const s = store.get('localSave', null); if (s) startLocal(s); });
+  on('fb', () => openFeedback());
+  on('logout', async () => { if (!confirm('確定要登出嗎？')) return; await G.cloud.signOut(); try { sessionStorage.removeItem('tm_login_rec'); } catch { /* 無法存取 */ } G.transport = null; showLogin(); });
+  on('admin', () => { location.hash = '#admin'; });
+  G.cloud.adminUid().then(a => { const b = document.getElementById('admin'); if (b && a && a === u.uid) b.style.display = ''; }).catch(() => {});
   if (last) (async () => {
     try {
       const t = await transport(); const ok = await Room.alive(t, last.code);
@@ -176,7 +229,9 @@ function showSetup(kind) {
       if (kind === 'local') {
         let ai = 0;
         const players = list.map((s, i) => s.type === 'human' ? { name: (s.name || '').trim() || (i === 0 ? me : '玩家' + (i + 1)) } : { name: '電腦' + (++ai), ai: s.type });
-        startLocal(createGame(settings, players, Date.now() & 0x7fffffff));
+        const st = createGame(settings, players, Date.now() & 0x7fffffff);
+        startLocal(st);
+        recordGameStart(st, 'local');
       } else {
         const pw = document.getElementById('pw').value.trim();
         if (pw.length < 4) { document.getElementById('err').textContent = '密碼至少 4 個字'; return; }
@@ -357,7 +412,28 @@ function startOnlineGame() {
       if (seat >= 0 && (seat === G.state.cur || a.type === 'buyStock' || a.type === 'sellStock')) doApply(seat, a);
     });
   }
+  recordGameStart(r.state, 'online');
   present(r.state, true).then(() => afterIdle());
+}
+// ===== 遊玩紀錄：每一局開始和結束各記一次（每台裝置只記自己） =====
+function recordGameStart(s, mode) {
+  if (!G.cloud || !G.cloud.user || !s || s.phase === 'over') return;
+  const key = String(s.startedAt);
+  const recs = store.get('gameRecs', {});
+  if (recs[key]) return;
+  const humans = s.players.filter(p => !p.ai).length;
+  G.cloud.gameStart({ mode, humans, ais: s.players.length - humans, winMode: s.settings.winMode, ver: VERSION })
+    .then(id => { if (!id) return; const r = store.get('gameRecs', {}); r[key] = { id }; const ks = Object.keys(r); if (ks.length > 20) delete r[ks[0]]; store.set('gameRecs', r); })
+    .catch(e => console.warn('gameStart', e));
+  recs[key] = { id: null }; store.set('gameRecs', recs);
+}
+function recordGameEnd(s) {
+  if (!G.cloud || !G.cloud.user) return;
+  const recs = store.get('gameRecs', {}); const r = recs[String(s.startedAt)];
+  if (!r || !r.id || r.done) return;
+  r.done = true; store.set('gameRecs', recs);
+  const won = [...G.mySeats].includes(s.winner);
+  G.cloud.gameEnd(r.id, { rounds: s.round, won, winner: (s.players[s.winner] || {}).name || '' }).catch(e => console.warn('gameEnd', e));
 }
 const CARD_SECONDS = 10, DECIDE_SECONDS = 30, ROLL_SECONDS = 5, AUTO_END_MS = 2200;
 const isHostLike = () => G.mode === 'local' || (G.mode === 'online-game' && G.room && G.room.isHost);
@@ -424,6 +500,7 @@ async function present(s, instant) {
   }
   if (!G.shown || G.shown.seq !== s.seq) G.phaseSince = Date.now();
   G.shown = s; G.modalHidden = false; G.hold = false;
+  if (s.phase === 'over') recordGameEnd(s);
   if (s.phase === 'over' && G.mode === 'online-game' && G.room && !G.room.endHandled) {
     G.room.endHandled = true; store.del('lastRoom');
     if (G.room.isHost) { const r = G.room; r.markOver(true); r.closeTimer = setTimeout(() => { if (r.meta && r.meta.status === 'playing') r.close(); }, 5 * 60000); }
@@ -913,6 +990,7 @@ function winnerHTML(s) {
     <table class="ledger"><caption>最終排名（淨資產）</caption>${rank.map((r, k) => row(`${k + 1}. ${esc(r.p.name)}${r.p.out ? '（破產）' : ''}${r.p.free ? '（財務自由）' : ''}`, fmt(r.nw))).join('')}</table>
     <div class="small">共 ${s.round} 輪</div>
     <div class="acts">${G.mode === 'local' ? '<button class="primary" id="again">再玩一局</button>' : host ? '<button class="primary" id="lobby">回到房間大廳</button>' : ''}<button id="home">回首頁</button></div>
+    <button class="ghost" id="fbwin" style="margin-top:8px;width:100%">💬 這局好玩嗎？給個評分和建議</button>
   </div></div></div>`;
 }
 
@@ -993,6 +1071,7 @@ function bindGame(s, me) {
   on('msfx', () => { setSfx(!audioPrefs().sfx); renderGame(); });
   on('mtips', () => { G.tips = !G.tips; store.set('tips', G.tips); renderGame(); });
   on('mquit', () => { G.menu = false; if (G.mode === 'local') showHome(); else { if (G.room) store.del('lastRoom'); showHome(); } });
+  on('fbwin', () => openFeedback());
   on('again', () => { store.del('localSave'); showSetup('local'); });
   on('home', () => {
     if (G.mode === 'local') store.del('localSave');
@@ -1032,3 +1111,102 @@ setInterval(() => { tickTimer();
   if (G.mode === 'local' && !G.aiTimer && !G.busy) afterIdle(); if (G.mode === 'online-game' && G.room && G.room.isHost && !G.aiTimer && !G.busy) afterIdle(); }, 1000);
 
 boot();
+
+// ======================= 留言評分 =======================
+function openFeedback() {
+  const old = document.getElementById('fbbox'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'fbbox'; el.className = 'modal fbmodal';
+  let rating = 0;
+  el.innerHTML = `<div class="gcard"><div class="head" style="background:var(--green,#2f8a57)"><span>💬 留言評分</span><button class="xbtn" id="fbx" aria-label="關閉">✕</button></div><div class="inner stack">
+    <label>好不好玩？</label>
+    <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(n => `<button data-r="${n}" aria-label="${n} 顆星">☆</button>`).join('')}</div>
+    <div class="small" id="rtxt">點星星評分</div>
+    <label for="fbt">哪裡好玩、哪裡可以改進？（遇到問題也可以寫在這裡）</label>
+    <textarea id="fbt" maxlength="1000" rows="5" placeholder="例如：股票介面很好用，但手機上字太小…"></textarea>
+    <div class="err" id="fberr"></div>
+    <div class="row"><button class="ghost" id="fbcancel">取消</button><button class="primary" id="fbsend">送出</button></div>
+    <div class="small">留言只有管理員看得到。</div>
+  </div></div>`;
+  document.body.appendChild(el);
+  const close = () => el.remove();
+  el.onclick = e => { if (e.target === el) close(); };
+  el.querySelector('#fbx').onclick = close; el.querySelector('#fbcancel').onclick = close;
+  const WORD = ['', '不好玩', '普通偏弱', '還可以', '好玩', '超好玩！'];
+  el.querySelectorAll('#stars button').forEach(b => b.onclick = () => {
+    rating = +b.dataset.r;
+    el.querySelectorAll('#stars button').forEach(x => { x.textContent = +x.dataset.r <= rating ? '★' : '☆'; x.classList.toggle('on', +x.dataset.r <= rating); });
+    el.querySelector('#rtxt').textContent = WORD[rating];
+  });
+  el.querySelector('#fbsend').onclick = async () => {
+    const text = el.querySelector('#fbt').value.trim();
+    const err = el.querySelector('#fberr');
+    if (!rating) { err.textContent = '請先點星星評分'; return; }
+    const b = el.querySelector('#fbsend'); b.disabled = true; b.textContent = '送出中…';
+    try {
+      await G.cloud.sendFeedback({ rating, text, nick: store.get('name', ''), ver: VERSION, where: G.shown && G.shown.phase === 'over' ? '遊戲結束' : G.mode ? '遊戲中' : '首頁' });
+      close(); toast('謝謝你的留言！');
+    } catch (e) { console.error(e); err.textContent = '送出失敗，請再試一次'; b.disabled = false; b.textContent = '送出'; }
+  };
+}
+
+// ======================= 管理員後台 =======================
+const dstr = t => { if (!t) return '—'; const d = new Date(t); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const DAY = 86400000;
+async function showAdmin(tab = 'overview') {
+  leaveRoom(); G.mode = null; G.state = null; G.shown = null;
+  const back = () => { history.replaceState(null, '', location.pathname + location.search); showHome(); };
+  const frame = body => {
+    $ui.innerHTML = `<div class="admin"><div class="ahead"><b>🛠 台灣大富翁・管理後台</b><span class="small">${G.cloud.user ? esc(G.cloud.user.email || G.cloud.user.name) : ''}</span><button class="ghost sm" id="aback">回首頁</button></div><div class="abody">${body}</div></div>`;
+    on('aback', back);
+  };
+  if (!G.cloud.user) {
+    frame(`<div class="card stack"><p>請先用 Google 帳號登入。</p><button class="primary" id="alogin">使用 Google 帳號登入</button><div class="err" id="err"></div></div>`);
+    on('alogin', async () => { try { await G.cloud.signIn(); if (G.cloud.user) { recordLoginOnce(); showAdmin(); } } catch (e) { document.getElementById('err').textContent = '登入失敗：' + (e.code || e.message); } });
+    return;
+  }
+  frame('<div class="card">讀取中…</div>');
+  let admin = null; try { admin = await G.cloud.adminUid(); } catch (e) { console.error(e); }
+  if (!admin) {
+    frame(`<div class="card stack"><h2>設定管理員</h2><p>目前還沒有管理員。按下面的按鈕，你現在登入的帳號（${esc(G.cloud.user.email)}）就會成為唯一的管理員，之後其他人都不能再認領。</p><button class="primary" id="claim">我是管理員，認領後台</button><div class="err" id="err"></div></div>`);
+    on('claim', async () => { try { await G.cloud.claimAdmin(); toast('你已經是管理員了'); showAdmin(); } catch (e) { document.getElementById('err').textContent = '認領失敗：' + (e.message || e); } });
+    return;
+  }
+  if (admin !== G.cloud.user.uid) { frame('<div class="card stack"><h2>沒有權限</h2><p>後台只有管理員可以進入。</p></div>'); return; }
+  let data;
+  try { data = await G.cloud.adminData(); } catch (e) { console.error(e); frame(`<div class="card err">讀取失敗：${esc(e.message || e)}</div>`); return; }
+  const users = Object.entries(data.users).map(([uid, u]) => ({ uid, ...u })).sort((a, b) => (b.last || 0) - (a.last || 0));
+  const games = Object.entries(data.games).map(([id, g]) => ({ id, ...g })).sort((a, b) => (b.t || 0) - (a.t || 0));
+  const fbs = Object.entries(data.feedback).map(([id, f]) => ({ id, ...f })).sort((a, b) => (b.t || 0) - (a.t || 0));
+  const t = Date.now();
+  const active7 = users.filter(u => t - (u.last || 0) < 7 * DAY).length;
+  const new7 = users.filter(u => t - (u.first || 0) < 7 * DAY).length;
+  const played = users.filter(u => (u.plays || 0) > 0).length;
+  const g7 = games.filter(g => t - g.t < 7 * DAY).length;
+  const finished = games.filter(g => g.end).length;
+  const avg = fbs.length ? (fbs.reduce((a, f) => a + (f.rating || 0), 0) / fbs.length) : 0;
+  const dist = [5, 4, 3, 2, 1].map(n => [n, fbs.filter(f => f.rating === n).length]);
+  // 最近 14 天每天的局數
+  const days = Array.from({ length: 14 }, (_, k) => { const d = new Date(t - (13 - k) * DAY); d.setHours(0, 0, 0, 0); return d.getTime(); });
+  const perDay = days.map(d => games.filter(g => g.t >= d && g.t < d + DAY).length);
+  const maxDay = Math.max(1, ...perDay);
+  const stat = (n, l) => `<div class="astat"><b>${n}</b><span>${l}</span></div>`;
+  const stars = n => '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0));
+  const tabs = [['overview', '總覽'], ['feedback', `留言（${fbs.length}）`], ['users', `玩家（${users.length}）`], ['games', `遊戲紀錄（${games.length}）`]];
+  let body = `<div class="seg atabs">${tabs.map(([k, l]) => `<button data-at="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  if (tab === 'overview') {
+    body += `<div class="astats">${stat(users.length, '登入過的玩家')}${stat(played, '實際玩過的玩家')}${stat(active7, '最近 7 天有來')}${stat(new7, '最近 7 天新玩家')}${stat(games.length, '總共開了幾局')}${stat(finished, '玩到結束的局數')}${stat(g7, '最近 7 天的局數')}${stat(fbs.length ? avg.toFixed(1) + ' ★' : '—', `平均評分（${fbs.length} 則）`)}</div>
+      <div class="card"><h3>最近 14 天每天開了幾局</h3><div class="bars">${perDay.map((n, k) => `<div class="bar"><span class="v">${n || ''}</span><i style="height:${Math.round(n / maxDay * 100)}%"></i><span class="d">${new Date(days[k]).getMonth() + 1}/${new Date(days[k]).getDate()}</span></div>`).join('')}</div></div>
+      <div class="card"><h3>評分分布</h3>${dist.map(([n, c]) => `<div class="dist"><span>${n} ★</span><i style="width:${fbs.length ? c / fbs.length * 100 : 0}%"></i><span>${c}</span></div>`).join('')}</div>
+      <div class="card"><h3>最新留言</h3>${fbs.slice(0, 5).map(fbItem).join('') || '<p class="small">還沒有人留言。</p>'}</div>`;
+  }
+  function fbItem(f) {
+    return `<div class="fbitem"><div><span class="st">${stars(f.rating)}</span> <b>${esc(f.nick || f.name)}</b> <span class="small">${esc(f.email || '')}・${dstr(f.t)}・${esc(f.where || '')}・${esc((f.ver || '').split('・')[0])}</span>
+      <button class="ghost sm" data-del="${esc(f.id)}">刪除</button></div><p>${f.text ? esc(f.text).replace(/\n/g, '<br>') : '<span class="small">（只有評分，沒有文字）</span>'}</p></div>`;
+  }
+  if (tab === 'feedback') body += `<div class="card">${fbs.map(fbItem).join('') || '<p class="small">還沒有人留言。</p>'}</div>`;
+  if (tab === 'users') body += `<div class="card ascroll"><table class="atable"><tr><th>玩家</th><th>Email</th><th>遊戲暱稱</th><th>玩過幾局</th><th>登入次數</th><th>第一次來</th><th>最近一次</th></tr>${users.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.nick || '')}</td><td>${u.plays || 0}</td><td>${u.logins || 0}</td><td>${dstr(u.first)}</td><td>${dstr(u.last)}</td></tr>`).join('')}</table></div>`;
+  if (tab === 'games') body += `<div class="card ascroll"><table class="atable"><tr><th>開始</th><th>玩家</th><th>方式</th><th>真人／電腦</th><th>勝利條件</th><th>結果</th><th>輪數</th><th>玩了多久</th></tr>${games.slice(0, 300).map(g => `<tr><td>${dstr(g.t)}</td><td>${esc(g.name)}</td><td>${g.mode === 'online' ? '連線房間' : '本機'}</td><td>${g.humans || 0}／${g.ais || 0}</td><td>${{ freedom: '被動收入', netWorth: '目標資產', time: '限時' }[g.winMode] || ''}</td><td>${g.end ? (g.won ? '🏆 獲勝' : `輸（${esc(g.winner || '')} 贏）`) : '沒玩完'}</td><td>${g.rounds || '—'}</td><td>${g.end ? Math.max(1, Math.round((g.end - g.t) / 60000)) + ' 分' : '—'}</td></tr>`).join('')}</table>${games.length > 300 ? '<p class="small">只顯示最近 300 局</p>' : ''}</div>`;
+  frame(body);
+  document.querySelectorAll('[data-at]').forEach(b => b.onclick = () => showAdmin(b.dataset.at));
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('確定要刪除這則留言嗎？刪除後無法復原。')) return; await G.cloud.deleteFeedback(b.dataset.del); toast('已刪除'); showAdmin(tab); });
+}
