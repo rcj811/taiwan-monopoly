@@ -214,10 +214,10 @@ body.fxshake #stage,body.fxshake #ui{animation:fxshake .6s}
 
 /* 跑馬燈（台股：紅漲綠跌） */
 .up{color:#d23b3b}.down{color:#1f9d55}
-.ticker{position:absolute;left:0;right:0;top:0;height:28px;background:rgba(20,12,8,.88);color:#f6efdc;overflow:hidden;white-space:nowrap;font-size:14px;line-height:28px;z-index:6;border-bottom:1px solid rgba(255,255,255,.1)}
+.ticker{position:fixed;left:0;right:0;top:0;height:28px;background:rgba(20,12,8,.88);color:#f6efdc;overflow:hidden;white-space:nowrap;font-size:14px;line-height:28px;z-index:6;border-bottom:1px solid rgba(255,255,255,.1)}
 .ticker .tk{display:inline-block;padding-left:100%;animation:tick 40s linear infinite}
 .ticker .tkitem{margin-right:48px}.ticker .up{color:#ff6b5e}.ticker .down{color:#4fd18b}
-@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-100%)}}
 @media(prefers-reduced-motion:reduce){.ticker .tk{animation-duration:200s}}
 .players{top:28px}
 .mypanel,.logpanel{top:calc(max(8px,env(safe-area-inset-top)) + 156px)}

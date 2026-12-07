@@ -331,7 +331,7 @@ function renderConn() {
   if (!el) { el = document.createElement('div'); el.id = 'connbar'; el.className = 'connbar'; document.body.appendChild(el); }
   el.textContent = '連線中斷，正在重新連線…（這段時間由電腦代打）';
 }
-function leaveRoom() { if (G.room) { G.room.leave(); G.room = null; } clearTimeout(G.aiTimer); }
+function leaveRoom() { hideTicker(); if (G.room) { G.room.leave(); G.room = null; } clearTimeout(G.aiTimer); }
 
 function renderLobby() {
   const r = G.room; if (!r || !r.meta) { $ui.innerHTML = '<div class="screen"><div class="card">連線中…</div></div>'; return; }
@@ -608,8 +608,8 @@ function renderGame(dimmed = false) {
   const tabs = [['stock', '📈 股市'], ['bank', '🏦 銀行'], ['city', '🏠 城市'], ['report', '📒 完整報表'], ['log', '📜 紀錄']];
   if (G.mode === 'online-game') tabs.push(['chat', '💬 聊天']);
 
+  mountTicker(s);
   $ui.innerHTML = `
-    ${tickerHTML(s)}
     <div class="players">${ranking(s).map((i, k) => chipHTML(s, s.players[i], i, k + 1)).join('')}</div>
     <div class="topright">${timeMode ? '<span class="timer num" id="timer"></span>' : ''}<button id="menu">⚙️ 選單</button></div>
     <aside class="mypanel"><header><span class="dot" style="background:${s.players[me].color}"></span><h3>${esc(s.players[me].name)} 的財務報表</h3></header><div class="body" id="mybody">${reportHTML(s, me)}</div></aside>
@@ -638,10 +638,31 @@ function renderGame(dimmed = false) {
 const pctTxt = p => `${p >= 0 ? '▲' : '▼'}${Math.abs(p * 100).toFixed(1)}%`;
 function tickerHTML(s) {
   const news = (s.news || []).slice().reverse();
-  if (!news.length) return '<div class="ticker"><div class="tk"><span>📰 股市開盤！每走完一圈是一個月，股價每個月變動，隨時會有新聞事件。（遊戲模擬行情，事件皆為虛構）</span></div></div>';
+  if (!news.length) return '<span class="tkitem">📰 股市開盤！每走完一圈是一個月，股價每個月變動，隨時會有新聞事件。（遊戲模擬行情，事件皆為虛構）</span>';
   const items = news.map(n => `<span class="tkitem">📰 第 ${n.m} 個月｜${esc(n.text)}${n.moves && n.moves.length ? '：' + n.moves.map(([id, p]) => `<b class="${p >= 0 ? 'up' : 'down'}">${esc((STOCK_BY_ID[id] || {}).name || id)} ${pctTxt(p)}</b>`).join(' ') : ''}${n.all ? ' <b>（全面影響）</b>' : ''}</span>`).join('');
-  return `<div class="ticker"><div class="tk" style="animation-duration:${Math.max(25, news.length * 12)}s">${items}${items}</div></div>`;
+  return items;
 }
+// 跑馬燈放在畫面最上層、不跟著畫面重畫，才不會每次有動作就從頭開始跑。
+// 有新新聞時先等目前這一輪整段跑完，再換上新內容。
+const TICK_SPEED = 90; // 每秒移動幾個像素
+function mountTicker(s) {
+  let el = document.getElementById('ticker');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'ticker'; el.className = 'ticker';
+    el.innerHTML = '<div class="tk"></div>'; document.body.appendChild(el);
+    el.firstChild.addEventListener('animationiteration', () => { if (el.pending != null) { applyTicker(el, el.pending); el.pending = null; } });
+  }
+  el.style.display = '';
+  const html = tickerHTML(s);
+  if (html === el.cur || html === el.pending) return;
+  if (el.cur == null) applyTicker(el, html); else el.pending = html;
+}
+function applyTicker(el, html) {
+  const tk = el.firstChild; el.cur = html; tk.innerHTML = html;
+  const dist = tk.scrollWidth; // 含左邊 100% 的留白：整段從右邊進來、完全從左邊出去
+  tk.style.animationDuration = Math.max(12, dist / TICK_SPEED) + 's';
+}
+function hideTicker() { const el = document.getElementById('ticker'); if (el) { el.style.display = 'none'; el.cur = null; el.pending = null; el.firstChild.innerHTML = ''; } }
 
 // 排名：被動收入模式比被動月收入，其他模式比淨資產；破產的排最後
 function rankScore(s, i) { return s.settings.winMode === 'freedom' ? passiveIncome(s, i) : netWorth(s, i); }
