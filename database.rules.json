@@ -68,7 +68,8 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'google.com'"
-      }
+      },
+      ".write": "auth != null && root.child('config/admin').val() === auth.uid"
     },
     "games": {
       ".read": "auth != null && root.child('config/admin').val() === auth.uid",
@@ -78,14 +79,16 @@
       "$id": {
         ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && (data.exists() ? data.child('uid').val() === auth.uid : newData.child('uid').val() === auth.uid)",
         ".validate": "newData.child('uid').val() === auth.uid"
-      }
+      },
+      ".write": "auth != null && root.child('config/admin').val() === auth.uid"
     },
     "feedback": {
       ".read": "auth != null && root.child('config/admin').val() === auth.uid",
       "$id": {
         ".write": "(auth != null && root.child('config/admin').val() === auth.uid) || (auth != null && auth.token.firebase.sign_in_provider === 'google.com' && !data.exists())",
         ".validate": "!newData.exists() || (newData.child('uid').val() === auth.uid && newData.child('rating').isNumber() && newData.child('rating').val() >= 1 && newData.child('rating').val() <= 5 && newData.child('text').isString() && newData.child('text').val().length <= 1000)"
-      }
+      },
+      ".write": "auth != null && root.child('config/admin').val() === auth.uid"
     }
   }
 }

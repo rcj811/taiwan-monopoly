@@ -43,7 +43,8 @@ async function firebaseCloud() {
       await db.runTransaction(r(`users/${u.uid}/plays`), v => (v || 0) + 1);
       return ref.key;
     },
-    async gameEnd(id, info) { if (id && c.user) await db.update(r(`games/${id}`), { end: now(), ...info }); },
+    async gameEnd(id, info) { if (id && c.user) await db.update(r(`games/${id}`), { end: now(), last: now(), ...info }); },
+    async gameProgress(id, info) { if (id && c.user) await db.update(r(`games/${id}`), { last: now(), ...info }); },
     async sendFeedback(f) {
       const u = c.user;
       await db.set(db.push(r('feedback')), { uid: u.uid, name: u.name, email: u.email, t: now(), ...f });
@@ -53,6 +54,7 @@ async function firebaseCloud() {
       return { users: users || {}, games: games || {}, feedback: feedback || {} };
     },
     deleteFeedback: id => db.remove(r(`feedback/${id}`)),
+    clearAll: what => Promise.all(what.map(k => db.remove(r(k)))),   // 管理員清除紀錄：games、feedback、users
   };
   return c;
 }
@@ -83,10 +85,12 @@ function localCloud() {
       const v = load(); const k = id(); v.games = v.games || {}; v.games[k] = { uid: c.user.uid, name: c.user.name, t: now(), ...info };
       v.users = v.users || {}; v.users[c.user.uid] = v.users[c.user.uid] || {}; v.users[c.user.uid].plays = (v.users[c.user.uid].plays || 0) + 1; save(v); return k;
     },
-    async gameEnd(k, info) { const v = load(); if (v.games && v.games[k]) { Object.assign(v.games[k], { end: now(), ...info }); save(v); } },
+    async gameEnd(k, info) { const v = load(); if (v.games && v.games[k]) { Object.assign(v.games[k], { end: now(), last: now(), ...info }); save(v); } },
+    async gameProgress(k, info) { const v = load(); if (v.games && v.games[k]) { Object.assign(v.games[k], { last: now(), ...info }); save(v); } },
     async sendFeedback(f) { const v = load(); v.feedback = v.feedback || {}; v.feedback[id()] = { uid: c.user.uid, name: c.user.name, email: c.user.email, t: now(), ...f }; save(v); },
     async adminData() { const v = load(); if ((v.config || {}).admin !== c.user.uid) throw new Error('PERMISSION_DENIED'); return { users: v.users || {}, games: v.games || {}, feedback: v.feedback || {} }; },
     async deleteFeedback(k) { const v = load(); delete v.feedback[k]; save(v); },
+    async clearAll(what) { const v = load(); for (const k of what) delete v[k]; save(v); },
   };
   return c;
 }

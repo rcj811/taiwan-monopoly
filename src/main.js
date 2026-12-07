@@ -421,9 +421,11 @@ function startOnlineGame() {
   present(r.state, true).then(() => afterIdle());
 }
 // ===== 遊玩紀錄：每一局開始和結束各記一次（每台裝置只記自己） =====
+// 用每局固定不變的 gameId 對應紀錄（舊存檔沒有 gameId 就用亂數種子）
+const gameKey = s => String(s.gameId || s.rng0 || s.startedAt);
 function recordGameStart(s, mode) {
   if (!G.cloud || !G.cloud.user || !s || s.phase === 'over') return;
-  const key = String(s.startedAt);
+  const key = gameKey(s);
   const recs = store.get('gameRecs', {});
   if (recs[key]) return;
   const humans = s.players.filter(p => !p.ai).length;
@@ -432,13 +434,22 @@ function recordGameStart(s, mode) {
     .catch(e => console.warn('gameStart', e));
   recs[key] = { id: null }; store.set('gameRecs', recs);
 }
+// 每進入新的一輪就更新一次進度：中途離開的局也看得到玩到第幾輪、玩了多久
+function recordGameProgress(s) {
+  if (!G.cloud || !G.cloud.user || s.phase === 'over') return;
+  const r = store.get('gameRecs', {})[gameKey(s)];
+  if (!r || !r.id || r.done || r.round === s.round) return;
+  const recs = store.get('gameRecs', {}); recs[gameKey(s)].round = s.round; store.set('gameRecs', recs);
+  G.cloud.gameProgress(r.id, { rounds: s.round }).catch(e => console.warn('gameProgress', e));
+}
 function recordGameEnd(s) {
   if (!G.cloud || !G.cloud.user) return;
-  const recs = store.get('gameRecs', {}); const r = recs[String(s.startedAt)];
+  const recs = store.get('gameRecs', {}); const r = recs[gameKey(s)];
   if (!r || !r.id || r.done) return;
   r.done = true; store.set('gameRecs', recs);
   const won = [...G.mySeats].includes(s.winner);
-  G.cloud.gameEnd(r.id, { rounds: s.round, won, winner: (s.players[s.winner] || {}).name || '' }).catch(e => console.warn('gameEnd', e));
+  const w = s.players[s.winner] || {};
+  G.cloud.gameEnd(r.id, { rounds: s.round, won, winner: w.name || '', reason: s.winReason || '', months: s.month || 0 }).catch(e => console.warn('gameEnd', e));
 }
 const CARD_SECONDS = 10, DECIDE_SECONDS = 30, ROLL_SECONDS = 5, AUTO_END_MS = 2200;
 const isHostLike = () => G.mode === 'local' || (G.mode === 'online-game' && G.room && G.room.isHost);
@@ -447,7 +458,7 @@ function doApply(seat, action) {
   const ns = clone(G.state);
   const err = applyAction(ns, seat, action, Date.now());
   if (err) { if (G.mySeats.has(seat) && !ns.players[seat].ai) toast(err); return false; }
-  G.state = ns;
+  const prev = G.state; G.state = ns; tradeAck(prev, ns);
   if (G.mode === 'local') store.set('localSave', ns.phase === 'over' ? null : ns);
   if (G.mode === 'online-game') G.room.writeState(ns);
   enqueue(ns);
@@ -458,10 +469,24 @@ function submit(action, seat) {
   seat = seat ?? s.cur;
   if (!G.mySeats.has(seat)) return;
   const anytime = action.type === 'buyStock' || action.type === 'sellStock';
-  if (isHostLike()) doApply(seat, action);
-  else { G.room.sendAction(action); if (!anytime) { G.waiting = true; renderGame(); } }
+  if (anytime) {   // 下單後立刻有反應；6 秒內沒成交就提醒
+    const tag = G.pendingTrade = { t: Date.now() };
+    setTimeout(() => { if (G.pendingTrade === tag) { G.pendingTrade = null; toast('⚠️ 還沒收到成交回覆，請確認網路後再試一次'); renderGame(); } }, 6000);
+  }
+  if (isHostLike()) { if (!doApply(seat, action) && anytime) G.pendingTrade = null; }
+  else { G.room.sendAction(action); if (!anytime) { G.waiting = true; renderGame(); } else { toast('📨 下單中…', 1500); renderGame(); } }
 }
-function receiveState(s) { G.state = s; G.waiting = false; enqueue(s); }
+function receiveState(s) { const prev = G.state; G.state = s; G.waiting = false; tradeAck(prev, s); enqueue(s); }
+// 股票成交回報：一收到新狀態就馬上告訴你成交了，並更新股市畫面（不等前面的動畫）
+function tradeAck(prev, ns) {
+  if (!prev || !ns || !ns.log || prev.gameId !== ns.gameId) return;
+  const fresh = ns.log.filter(e => e.n > (prev.logN || 0));   // 用紀錄編號找出新的紀錄（內容一樣的兩筆也分得出來）
+  const mine = fresh.filter(e => G.mySeats.has(e.p) && /^📈|^📉/.test(e.t));
+  if (!mine.length) return;
+  G.pendingTrade = null;
+  for (const e of mine) toast('✅ 成交！' + e.t.replace(/^📈 |^📉 /, '').replace(/^[^：]+：/, ''), 4200);
+  if (G.busy) renderGame();
+}
 function enqueue(s) { G.queue.push(s); pump(); }
 async function pump() {
   if (G.busy) return; G.busy = true;
@@ -506,7 +531,7 @@ async function present(s, instant) {
   }
   if (!G.shown || G.shown.seq !== s.seq) G.phaseSince = Date.now();
   G.shown = s; G.modalHidden = false; G.hold = false;
-  if (s.phase === 'over') recordGameEnd(s);
+  if (s.phase === 'over') recordGameEnd(s); else recordGameProgress(s);
   if (s.phase === 'over' && G.mode === 'online-game' && G.room && !G.room.endHandled) {
     G.room.endHandled = true; store.del('lastRoom');
     if (G.room.isHost) { const r = G.room; r.markOver(true); r.closeTimer = setTimeout(() => { if (r.meta && r.meta.status === 'playing') r.close(); }, 5 * 60000); }
@@ -516,7 +541,8 @@ async function present(s, instant) {
     const sums = {};
     for (const e of s.fx) if (e.t === 'cash' && e.d) sums[e.p] = (sums[e.p] || 0) + e.d;
     const special = new Set(s.fx.filter(e => ['toll', 'tax', 'payday', 'investWin', 'investLose'].includes(e.t)).flatMap(e => [e.p, e.to]));
-    for (const [p, d] of Object.entries(sums)) if (!special.has(+p)) toast(`${s.players[p].name} ${d > 0 ? '+' : '−'}${fmt(Math.abs(d)).replace('-', '')}`);
+    const tradeStep = s.log.length && /^📈|^📉/.test(s.log[s.log.length - 1].t);   // 股票成交已經有成交回報，不再重複顯示金額
+    if (!tradeStep) for (const [p, d] of Object.entries(sums)) if (!special.has(+p)) toast(`${s.players[p].name} ${d > 0 ? '+' : '−'}${fmt(Math.abs(d)).replace('-', '')}`);
     if (s.fx.some(e => e.t === 'free')) toast('🎉 財務自由！');
   }
   renderGame();
@@ -577,10 +603,30 @@ function viewIdx() {
   if (G.lastMe != null && G.mySeats.has(G.lastMe)) return G.lastMe;
   const mine = [...G.mySeats]; return mine.length ? mine[0] : s.cur;
 }
+// 畫面上的股票與持股一律用「最新的遊戲狀態」：買賣股票不用等前面的動畫播完
+function latest(s) { return G.state && G.state.gameId === s.gameId && G.state.seq > s.seq ? { ...s, players: G.state.players } : s; }
+function holdings(s, me) {
+  const p = s.players[me];
+  return STOCKS.filter(st => (p.stocks[st.id] || 0) > 0).map(st => {
+    const sh = p.stocks[st.id]; const val = Math.round(sh * s.stocks[st.id]); const cost = stockCost(s, me, st.id);
+    return { st, lots: sh / LOT, val, cost, pnl: val - cost, pct: cost ? (val - cost) / cost * 100 : 0 };
+  }).sort((a, b) => b.val - a.val);
+}
+const pnlHTML = (v, pct) => `<b class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'}${wan(Math.abs(v))}${pct != null ? `（${v >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%）` : ''}</b>`;
+// 右上角的「我的股票」小框
+function myStocksHTML(s, me) {
+  s = latest(s); const h = holdings(s, me);
+  const tv = h.reduce((t, x) => t + x.val, 0), tc = h.reduce((t, x) => t + x.cost, 0), tp = tv - tc;
+  const pend = G.pendingTrade ? '<span class="small pend">⏳ 下單中…</span>' : '';
+  if (!h.length) return `<div class="mystk" data-tab2="stock"><div class="mh">📈 我的股票 ${pend}</div><div class="small">還沒有股票，點這裡看股市</div></div>`;
+  return `<div class="mystk"><div class="mh" data-tab2="stock">📈 我的股票 <span class="small">市值 ${wan(tv)}</span> ${pnlHTML(tp, tc ? tp / tc * 100 : 0)} ${pend}</div>
+    <div class="ml">${h.map(x => `<div class="mr" data-mystk="${x.st.id}"><span class="mn">${esc(x.st.name)}</span><span class="small">${x.lots} 張・成本 ${(x.cost / (x.lots * LOT)).toFixed(1)}</span>${pnlHTML(x.pnl, x.pct)}</div>`).join('')}</div></div>`;
+}
 function mySummaryHTML(s, me) {
   const b = balanceSheet(s, me); const gi = goalInfo(s, me);
   return `<div class="mysum" data-tab2="report"><div><span class="small">現金</span><b class="num">${fmt(b.cash)}</b></div><div><span class="small">淨資產</span><b class="num">${wan(b.net)}</b></div>
-    <div><span class="small">每月現金流</span><b class="num ${b.cashflow < 0 ? 'neg' : ''}">${fmt(b.cashflow)}</b></div><div style="flex:2"><span class="small">${gi.text}</span><div class="bar"><i style="width:${gi.pct}%"></i></div></div></div>`;
+    <div><span class="small">每月現金流</span><b class="num ${b.cashflow < 0 ? 'neg' : ''}">${fmt(b.cashflow)}</b></div>
+    ${(() => { const h = holdings(latest(s), me); if (!h.length) return ''; const tp = h.reduce((t, x) => t + x.pnl, 0), tc = h.reduce((t, x) => t + x.cost, 0); return `<div data-tab2="stock" data-mine="1"><span class="small">股票損益</span>${pnlHTML(tp, tc ? tp / tc * 100 : 0)}</div>`; })()}<div style="flex:2"><span class="small">${gi.text}</span><div class="bar"><i style="width:${gi.pct}%"></i></div></div></div>`;
 }
 function peekHTML(s, i) {
   const p = s.players[i];
@@ -626,7 +672,7 @@ function renderGame(dimmed = false) {
   $ui.innerHTML = `
     <div class="players">${ranking(s).map((i, k) => chipHTML(s, s.players[i], i, k + 1)).join('')}</div>
     <div class="topright">${timeMode ? '<span class="timer num" id="timer"></span>' : ''}<button id="menu">⚙️ 選單</button></div>
-    <aside class="mypanel"><header><span class="dot" style="background:${s.players[me].color}"></span><h3>${esc(s.players[me].name)} 的財務報表</h3></header><div class="body" id="mybody">${reportHTML(s, me)}</div></aside>
+    <div class="rightcol">${myStocksHTML(s, me)}<aside class="mypanel"><header><span class="dot" style="background:${s.players[me].color}"></span><h3>${esc(s.players[me].name)} 的財務報表</h3></header><div class="body" id="mybody">${reportHTML(s, me)}</div></aside></div>
     <aside class="logpanel"><header><h3>📜 遊戲紀錄</h3></header><div class="body">${s.log.slice().reverse().map(l => `<div><span class="dot" style="background:${l.p != null ? s.players[l.p].color : '#999'}"></span><span>${esc(l.t)}</span></div>`).join('')}</div></aside>
     ${mySummaryHTML(s, me)}
     ${G.sheet ? sheetHTML(s, me) : ''}
@@ -636,7 +682,6 @@ function renderGame(dimmed = false) {
       <div class="turnbar"><div class="msg"><div>${msg}</div><div class="small lastlog">${last ? esc(last.t) : ''}</div></div><div class="acts">${acts}</div></div>
     </div>
     <div class="feed">${s.log.slice(-5).map(l => `<div><span class="dot" style="background:${l.p != null ? s.players[l.p].color : '#999'}"></span>${esc(l.t)}</div>`).join('')}</div>
-    <div class="toasts" id="toasts"></div>
     ${!dimmed && s.phase === 'decide' && !G.modalHidden && !G.busy ? (canAct() ? decisionHTML(s) : watchHTML(s)) : ''}
     ${!dimmed && s.phase === 'card' && !G.modalHidden && !G.busy ? cardHTML(s) : ''}
     ${!dimmed && (s.phase === 'roll' || s.phase === 'action') && canAct() && cur.cash < 0 && !G.modalHidden ? debtHTML(s) : ''}
@@ -798,6 +843,7 @@ function bigChart(arr, st) {
 }
 const canTrade = () => { const s = G.shown; return s && s.phase !== 'over' && s.phase !== 'role' && G.mySeats.size > 0; };
 function stockHTML(s) {
+  s = latest(s);
   const me = viewIdx(); const holder = s.players[me]; const hist = s.hist || (G.room && G.room.hist) || {};
   const live = s.settings && s.settings.liveMarket; const now = Date.now();
   const series = id => (live ? MKT.closes(id, now, 12) : closes(hist[id]));
@@ -1092,13 +1138,15 @@ function bindGame(s, me) {
     else submit(map[d]);
   });
   q('[data-tab]').forEach(b => b.onclick = () => { G.sheet = G.sheet === b.dataset.tab ? null : b.dataset.tab; renderGame(); });
-  q('[data-tab2]').forEach(b => b.onclick = () => { G.sheet = 'report'; renderGame(); });
+  q('[data-tab2]').forEach(b => b.onclick = () => { G.sheet = b.dataset.tab2 || 'report'; renderGame(); });
   q('[data-chip]').forEach(b => b.onclick = () => { const i = +b.dataset.chip; if (i === viewIdx()) return; G.peek = i; renderGame(); });
   on('peekclose', () => { G.peek = null; renderGame(); });
   const pk = document.getElementById('peekbg'); if (pk) pk.onclick = e => { if (e.target === pk) { G.peek = null; renderGame(); } };
   const mb = document.getElementById('mybody'); if (mb) { mb.scrollTop = G.myScroll || 0; mb.onscroll = () => { G.myScroll = mb.scrollTop; }; }
   on('close', () => { G.sheet = null; G.view = null; renderGame(); });
   const who = document.getElementById('who'); if (who) who.onchange = () => { G.view = +who.value; renderGame(); };
+  q('[data-mystk]').forEach(b => b.onclick = e => { e.stopPropagation(); G.sheet = 'stock'; G.stockSel = b.dataset.mystk; renderGame(); });
+  q('[data-mine]').forEach(b => b.onclick = e => { e.stopPropagation(); G.sheet = 'stock'; G.stockFilter = 'mine'; renderGame(); });
   q('[data-buy]').forEach(b => b.onclick = () => submit({ type: 'buyStock', id: b.dataset.buy, lots: +b.dataset.lots }, viewIdx()));
   q('[data-sell]').forEach(b => b.onclick = () => submit({ type: 'sellStock', id: b.dataset.sell, lots: +b.dataset.lots }, viewIdx()));
   q('[data-sf]').forEach(b => b.onclick = () => { G.stockFilter = b.dataset.sf; renderGame(); });
@@ -1149,11 +1197,11 @@ function confirmBox(text, yes) {
   el.querySelector('#cn').onclick = () => el.remove();
 }
 
-function toast(text) {
+function toast(text, ms = 2700) {
   let box = document.getElementById('toasts');
-  if (!box) { box = document.createElement('div'); box.className = 'toasts'; box.id = 'toasts'; $ui.appendChild(box); }
+  if (!box) { box = document.createElement('div'); box.className = 'toasts'; box.id = 'toasts'; document.body.appendChild(box); }   // 放在遊戲畫面外面，畫面重畫也不會被清掉
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = text; box.appendChild(t);
-  setTimeout(() => t.remove(), 2700);
+  setTimeout(() => t.remove(), ms);
 }
 
 function tickTimer() {
@@ -1255,7 +1303,15 @@ async function showAdmin(tab = 'overview') {
     body += `<div class="astats">${stat(users.length, '登入過的玩家')}${stat(played, '實際玩過的玩家')}${stat(active7, '最近 7 天有來')}${stat(new7, '最近 7 天新玩家')}${stat(games.length, '總共開了幾局')}${stat(finished, '玩到結束的局數')}${stat(g7, '最近 7 天的局數')}${stat(fbs.length ? avg.toFixed(1) + ' ★' : '—', `平均評分（${fbs.length} 則）`)}</div>
       <div class="card"><h3>最近 14 天每天開了幾局</h3><div class="bars">${perDay.map((n, k) => `<div class="abar"><span class="v">${n || ''}</span><i style="height:${Math.round(n / maxDay * 100)}%"></i><span class="d">${new Date(days[k]).getMonth() + 1}/${new Date(days[k]).getDate()}</span></div>`).join('')}</div></div>
       <div class="card"><h3>評分分布</h3>${dist.map(([n, c]) => `<div class="dist"><span>${n} ★</span><i style="width:${fbs.length ? c / fbs.length * 100 : 0}%"></i><span>${c}</span></div>`).join('')}</div>
-      <div class="card"><h3>最新留言</h3>${fbs.slice(0, 5).map(fbItem).join('') || '<p class="small">還沒有人留言。</p>'}</div>`;
+      <div class="card"><h3>最新留言</h3>${fbs.slice(0, 5).map(fbItem).join('') || '<p class="small">還沒有人留言。</p>'}</div>
+      <div class="card stack danger"><h3>🗑️ 清除紀錄</h3>
+        <p class="small">清除後無法復原。管理員身分不會被清掉；玩家下次登入會重新建立資料。</p>
+        <div class="row wrap">
+          <button class="ghost" data-clear="games">清除遊戲紀錄（${games.length} 局）</button>
+          <button class="ghost" data-clear="feedback">清除留言（${fbs.length} 則）</button>
+          <button class="ghost" data-clear="users">清除玩家資料（${users.length} 人）</button>
+          <button class="primary" data-clear="all">全部清除</button>
+        </div></div>`;
   }
   function fbItem(f) {
     return `<div class="fbitem"><div><span class="st">${stars(f.rating)}</span> <b>${esc(f.nick || f.name)}</b> <span class="small">${esc(f.email || '')}・${dstr(f.t)}・${esc(f.where || '')}・${esc((f.ver || '').split('・')[0])}</span>
@@ -1263,9 +1319,18 @@ async function showAdmin(tab = 'overview') {
   }
   if (tab === 'feedback') body += `<div class="card">${fbs.map(fbItem).join('') || '<p class="small">還沒有人留言。</p>'}</div>`;
   if (tab === 'users') body += `<div class="card ascroll"><table class="atable"><tr><th>玩家</th><th>Email</th><th>遊戲暱稱</th><th>玩過幾局</th><th>登入次數</th><th>第一次來</th><th>最近一次</th></tr>${users.map(u => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.nick || '')}</td><td>${u.plays || 0}</td><td>${u.logins || 0}</td><td>${dstr(u.first)}</td><td>${dstr(u.last)}</td></tr>`).join('')}</table></div>`;
-  if (tab === 'games') body += `<div class="card ascroll"><table class="atable"><tr><th>開始</th><th>玩家</th><th>方式</th><th>真人／電腦</th><th>勝利條件</th><th>結果</th><th>輪數</th><th>玩了多久</th></tr>${games.slice(0, 300).map(g => `<tr><td>${dstr(g.t)}</td><td>${esc(g.name)}</td><td>${g.mode === 'online' ? '連線房間' : '本機'}</td><td>${g.humans || 0}／${g.ais || 0}</td><td>${{ freedom: '被動收入', netWorth: '目標資產', time: '限時' }[g.winMode] || ''}</td><td>${g.end ? (g.won ? '🏆 獲勝' : `輸（${esc(g.winner || '')} 贏）`) : '沒玩完'}</td><td>${g.rounds || '—'}</td><td>${g.end ? Math.max(1, Math.round((g.end - g.t) / 60000)) + ' 分' : '—'}</td></tr>`).join('')}</table>${games.length > 300 ? '<p class="small">只顯示最近 300 局</p>' : ''}</div>`;
+  if (tab === 'games') body += `<div class="card ascroll"><table class="atable"><tr><th>開始</th><th>玩家</th><th>方式</th><th>真人／電腦</th><th>勝利條件</th><th>結果</th><th>輪數</th><th>玩了多久</th></tr>${games.slice(0, 300).map(g => `<tr><td>${dstr(g.t)}</td><td>${esc(g.name)}</td><td>${g.mode === 'online' ? '連線房間' : '本機'}</td><td>${g.humans || 0}／${g.ais || 0}</td><td>${{ freedom: '被動收入', netWorth: '目標資產', time: '限時' }[g.winMode] || ''}</td><td>${g.end ? (g.won ? '🏆 獲勝' : `輸（${esc(g.winner || '')} 贏）`) : (g.last && Date.now() - g.last < 30 * 60000 ? '進行中' : '沒玩完（中途離開）')}</td><td>${g.rounds || '—'}</td><td>${(g.end || g.last) ? Math.max(1, Math.round(((g.end || g.last) - g.t) / 60000)) + ' 分' : '—'}</td></tr>`).join('')}</table>${games.length > 300 ? '<p class="small">只顯示最近 300 局</p>' : ''}</div>`;
   frame(body);
   document.querySelectorAll('[data-at]').forEach(b => b.onclick = () => showAdmin(b.dataset.at));
+  const CLR = { games: ['games'], feedback: ['feedback'], users: ['users'], all: ['games', 'feedback', 'users'] };
+  const CLR_NAME = { games: '所有遊戲紀錄', feedback: '所有留言', users: '所有玩家資料', all: '所有遊戲紀錄、留言和玩家資料' };
+  document.querySelectorAll('[data-clear]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.clear;
+    if (!confirm(`確定要清除${CLR_NAME[k]}嗎？\n清除後無法復原。`)) return;
+    if (k === 'all' && prompt('最後確認：請輸入「清除」兩個字') !== '清除') { toast('沒有清除'); return; }
+    try { await G.cloud.clearAll(CLR[k]); store.del('gameRecs'); toast('已清除' + CLR_NAME[k]); showAdmin(tab); }
+    catch (e) { console.error(e); toast('清除失敗：' + (e.message || e)); }
+  });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!confirm('確定要刪除這則留言嗎？刪除後無法復原。')) return; await G.cloud.deleteFeedback(b.dataset.del); toast('已刪除'); showAdmin(tab); });
 }
 

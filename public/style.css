@@ -272,3 +272,21 @@ button.sm{padding:4px 10px;font-size:13px;min-height:0}
 .atable th{background:#efe4d1}
 .loanwarn{background:#fff1d6;border:1px solid #e0a43a;color:#7a4a00;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
 .ledger.pos{margin-top:6px}
+.card.danger{border-color:#e3b0a8}.row.wrap{flex-wrap:wrap;gap:8px}
+
+/* 右上角「我的股票」小框 + 財務報表（電腦版疊在右邊同一欄） */
+.mystk{display:none}
+@media(min-width:900px){
+  .rightcol{position:absolute;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 84px);bottom:8px;width:340px;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+  .rightcol>*{pointer-events:auto}
+  .rightcol .mypanel{position:static;flex:1;min-height:0;width:auto}
+  .mystk{display:block;background:rgba(246,239,220,.97);border-radius:14px;box-shadow:var(--shadow);padding:8px 12px;font-size:14px}
+  .mystk .mh{display:flex;align-items:center;gap:8px;font-weight:900;cursor:pointer;flex-wrap:wrap}
+  .mystk .ml{max-height:128px;overflow:auto;margin-top:4px}
+  .mystk .mr{display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px dashed var(--line);cursor:pointer}
+  .mystk .mr:hover{background:rgba(0,0,0,.04)}
+  .mystk .mn{font-weight:800;min-width:5em}
+  .mystk .mr .small{flex:1}
+  .mystk .pend{color:#a66b00}
+}
+.toasts{position:fixed;z-index:70}

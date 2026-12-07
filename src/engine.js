@@ -184,7 +184,7 @@ export function createGame(settings, seats, seed = Date.now(), now = Date.now())
   const s = {
     v: 2, rng: seed | 0, settings: { winMode: 'freedom', target: 5000000, minutes: 60, passiveGoal: PASSIVE_GOAL, ...settings },
     players: [], cities: {}, stocks: {}, decks: {}, cur: 0, phase: 'roll', pending: null,
-    round: 1, turnActs: 0, seq: 0, fx: [], log: [], winner: null, startedAt: now,
+    round: 1, turnActs: 0, seq: 0, fx: [], log: [], winner: null, startedAt: now, gameId: `${now}-${seed >>> 0}`,  // gameId 整局固定不變
   };
   for (const st of STOCKS) s.stocks[st.id] = st.base;
   s.hist = Object.fromEntries(STOCKS.map(st => [st.id, [[st.base, st.base, st.base, st.base]]])); s.news = []; s.month = 1;
@@ -226,7 +226,7 @@ function startPlay(s, now) {
   log(s, `遊戲開始！每個人都有起始資金 ${wan(START_CASH)} 加上自己的存款。`);
 }
 
-function log(s, text, p = null) { s.log.push({ t: text, p, r: s.round }); if (s.log.length > 80) s.log.shift(); }
+function log(s, text, p = null) { s.logN = (s.logN || 0) + 1; s.log.push({ t: text, p, r: s.round, n: s.logN }); if (s.log.length > 80) s.log.shift(); }   // n：紀錄編號，只會增加
 function fx(s, e) { s.fx.push(e); }
 const name = (s, pi) => s.players[pi].name;
 
@@ -460,6 +460,8 @@ function land(s, pi, dice = 7, tollMult = 1) {
       for (let k = 0; k < 8 && s.settings.liveMarket && card.kind === 'stockMove'; k++) card = { ...draw(s, t.type, deck) };
       log(s, card.kind === 'invest' ? `💡 ${p.name}：抽到投資機會「${card.name}」，要投入 ${fmt(card.cost)}` : `${t.type === 'chance' ? '❓' : '🎴'} ${p.name}：抽到${t.name}「${card.text}」`, pi);
       fx(s, { t: 'card', deck: t.type, text: card.text });
+      // 投資機會直接進入「要不要投資」，不用先確認一次卡片（避免同一張卡彈出兩次）
+      if (card.kind === 'invest') { s.phase = 'decide'; s.pending = { kind: 'invest', card }; break; }
       s.phase = 'card'; s.pending = { kind: t.type, card }; break;
     }
     case 'gotojail': goToJail(s, pi); break;
