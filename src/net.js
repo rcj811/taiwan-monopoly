@@ -244,9 +244,10 @@ export class Room {
   }
   // 房主：接收大家送來的動作
   listenActions(cb) {
-    this.unsubs.push(this.t.onChildAdded(this.base + '/actions', async (k, v) => {
-      await this.t.remove(`${this.base}/actions/${k}`);
+    // 先處理再刪除，少等一次網路來回
+    this.unsubs.push(this.t.onChildAdded(this.base + '/actions', (k, v) => {
       if (v && v.a) cb(v.uid, v.a);
+      this.t.remove(`${this.base}/actions/${k}`).catch(() => {});
     }));
   }
   isOnline(uid) { const m = this.members[uid]; return !!(m && m.online); }

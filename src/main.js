@@ -76,6 +76,8 @@ const params = new URLSearchParams(location.search);
 const LEVEL_NAME = { easy: '簡單', normal: '普通', hard: '困難' };
 const clone = o => JSON.parse(JSON.stringify(o));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 落後（還有排隊中的狀態）或分頁在背景時，跳過等待，直接追上最新進度
+const nap = ms => (G.fast ? Promise.resolve() : sleep(ms));
 
 const G = {
   mode: null, state: null, shown: null, mySeats: new Set(), room: null, queue: [], busy: false,
@@ -466,7 +468,8 @@ async function pump() {
   while (G.queue.length) {
     const s = G.queue.shift();
     if (G.shown && s.seq <= G.shown.seq && s.seq !== 0) continue;
-    await present(s, false);
+    G.fast = scene.fast = G.queue.length > 0 || document.hidden;
+    try { await present(s, false); } finally { G.fast = scene.fast = false; }
   }
   G.busy = false; renderGame(); afterIdle();
 }
@@ -476,7 +479,7 @@ async function present(s, instant) {
     const anims = s.fx.filter(e => e.t === 'roll' || e.t === 'move');
     if (anims.length) { G.modalHidden = true; renderGame(true); }
     for (const e of anims) {
-      if (e.t === 'roll') { scene.focusOn(e.from); sfx.diceShake(); await scene.rollDice(e.dice, k => sfx.diceHit(1 / k)); sfx.diceHit(0.3); await sleep(250); }
+      if (e.t === 'roll') { scene.focusOn(e.from); sfx.diceShake(); await scene.rollDice(e.dice, k => sfx.diceHit(1 / k)); sfx.diceHit(0.3); await nap(250); }
       else {
         scene.sync(G.shown, new Set([e.p]));
         await scene.moveToken(e.p, e.from, e.steps, s.players.length, () => sfx.step());
@@ -518,8 +521,8 @@ async function present(s, instant) {
   }
   renderGame();
   if (G.pendingMoods) { for (const m of G.pendingMoods) { scene.emote(m.p, m.emoji, m.mood); chipEmote(m.p, m.emoji, m.mood); } G.pendingMoods = null; }
-  if (!instant && G.fxWait) { await sleep(Math.min(1400, G.fxWait)); G.fxWait = 0; }
-  else if (s.phase !== 'decide' && s.fx.some(e => e.t === 'move')) await sleep(350);
+  if (!instant && G.fxWait) { await nap(Math.min(1400, G.fxWait)); G.fxWait = 0; }
+  else if (s.phase !== 'decide' && s.fx.some(e => e.t === 'move')) await nap(350);
 }
 
 function afterIdle() {

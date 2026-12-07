@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BOARD, REGIONS } from './data.js';
+// 2D 畫布用 CPU 記憶體（willReadFrequently）：顯示卡重置時內容不會被清空，貼圖才不會變黑
+const CTX2D = { willReadFrequently: true };
 
 const CELL = 1.0;             // 每格寬度
 const SIDE = BOARD.length / 4; // 每邊 10 格
@@ -38,7 +40,7 @@ function inward(i) {
 // ---------- 材質貼圖 ----------
 function woodTexture() {
   const cv = document.createElement('canvas'); cv.width = cv.height = 1024;
-  const g = cv.getContext('2d');
+  const g = cv.getContext('2d', CTX2D);
   g.fillStyle = '#8a5a32'; g.fillRect(0, 0, 1024, 1024);
   for (let y = 0; y < 1024; y += 2) {
     const v = Math.sin(y * 0.045) * 0.5 + Math.sin(y * 0.013 + 1.3) * 0.5;
@@ -57,7 +59,7 @@ function woodTexture() {
 function boardTexture(goal = '被動收入超過每月支出就贏！') {
   const S = 2048, cell = S / N;
   const cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d');
+  const g = cv.getContext('2d', CTX2D);
   g.fillStyle = '#f3ead4'; g.fillRect(0, 0, S, S);
   // 紙張纖維
   for (let k = 0; k < 9000; k++) { g.fillStyle = `rgba(120,90,40,${Math.random() * 0.05})`; g.fillRect(Math.random() * S, Math.random() * S, 2, 2); }
@@ -135,7 +137,7 @@ function boardTexture(goal = '被動收入超過每月支出就贏！') {
 
 function pipTexture(n) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-  const g = cv.getContext('2d');
+  const g = cv.getContext('2d', CTX2D);
   g.fillStyle = '#fbfaf6'; g.fillRect(0, 0, 128, 128);
   const P = { 1: [[64, 64]], 2: [[34, 34], [94, 94]], 3: [[30, 30], [64, 64], [98, 98]], 4: [[34, 34], [94, 34], [34, 94], [94, 94]], 5: [[32, 32], [96, 32], [64, 64], [32, 96], [96, 96]], 6: [[34, 28], [94, 28], [34, 64], [94, 64], [34, 100], [94, 100]] };
   g.fillStyle = n === 1 ? '#c0282d' : '#1d1d1d';
@@ -145,7 +147,7 @@ function pipTexture(n) {
 
 function cardBack(label, color, symbol) {
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 360;
-  const g = cv.getContext('2d');
+  const g = cv.getContext('2d', CTX2D);
   g.fillStyle = color; g.fillRect(0, 0, 256, 360);
   g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 8; g.strokeRect(14, 14, 228, 332);
   g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 2;
@@ -233,7 +235,7 @@ const STYLES = [
 ];
 const FW = 0.64, FD = 0.42, FH = 0.17;   // 每層樓的寬、深、高
 function textPlane(text, bg, fg, w, h) {
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = Math.round(256 * h / w); const g = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = Math.round(256 * h / w); const g = cv.getContext('2d', CTX2D);
   g.fillStyle = bg; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = fg;
   g.font = `900 ${Math.round(cv.height * 0.62)}px "Noto Sans TC","Microsoft JhengHei",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(text, cv.width / 2, cv.height * 0.54);
@@ -337,6 +339,19 @@ export class Scene3D {
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     container.appendChild(r.domElement);
+    // 顯示卡重置（WebGL context lost）時讓瀏覽器自動恢復，恢復後所有貼圖重新上傳、重畫
+    r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
+    r.domElement.addEventListener('webglcontextrestored', () => {
+      this.lost = false;
+      this.scene.traverse(o => {
+        const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (const m of ms) { for (const k of ['map', 'emissiveMap', 'alphaMap']) if (m[k]) m[k].needsUpdate = true; m.needsUpdate = true; }
+      });
+      if (this.scene.background && this.scene.background.isTexture) this.scene.background.needsUpdate = true;
+      this.dirty = true;
+    });
+    // 分頁切到背景時瀏覽器會暫停動畫，直接跳到動畫結尾，避免整個遊戲卡住
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.flushTweens(); else this.dirty = true; });
 
     const sc = this.scene = new THREE.Scene();
     sc.background = new THREE.Color('#2a1d14');
@@ -423,7 +438,7 @@ export class Scene3D {
       this.crowdT = (this.crowdT || 0) + dt;
       let crowd = false;
       if (!this.lowPower && !document.hidden && this.crowdT > 1 / 24) { this.updateCrowd(this.crowdT); this.crowdT = 0; crowd = true; }
-      if (busy || moved || crowd || this.dirty) { r.render(sc, this.camera); this.dirty = false; }
+      if (!this.lost && (busy || moved || crowd || this.dirty)) { r.render(sc, this.camera); this.dirty = false; }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -456,7 +471,7 @@ export class Scene3D {
     const pg = P(new THREE.BoxGeometry(1.85, 0.02, 2.45), new THREE.MeshStandardMaterial({ color: '#f6efdc' }), 8.2, 0.13, -4.8); pg.rotation.y = -0.35;
     const pen = P(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 10), new THREE.MeshStandardMaterial({ color: '#c8372d', roughness: 0.3 }), 8.4, 0.2, -4.6); pen.rotation.z = Math.PI / 2; pen.rotation.y = 0.7;
     // 背景：暖色漸層
-    const cv = document.createElement('canvas'); cv.width = 16; cv.height = 512; const g = cv.getContext('2d');
+    const cv = document.createElement('canvas'); cv.width = 16; cv.height = 512; const g = cv.getContext('2d', CTX2D);
     const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, '#120a06'); gr.addColorStop(0.55, '#3a2416'); gr.addColorStop(1, '#5a3a22');
     g.fillStyle = gr; g.fillRect(0, 0, 16, 512);
     const bg = new THREE.CanvasTexture(cv); bg.colorSpace = THREE.SRGBColorSpace; sc.background = bg;
@@ -467,12 +482,12 @@ export class Scene3D {
   buildNightMarket(sc) {
     const grp = new THREE.Group(); sc.add(grp); this.market = grp;
     const sign = (text, bg) => {
-      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const g = cv.getContext('2d');
+      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const g = cv.getContext('2d', CTX2D);
       g.fillStyle = bg; g.fillRect(0, 0, 256, 96); g.fillStyle = '#fff8e0'; g.font = '900 60px "Noto Sans TC","Microsoft JhengHei",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 52);
       const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
     };
     const awning = color => {
-      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 32; const g = cv.getContext('2d');
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 32; const g = cv.getContext('2d', CTX2D);
       for (let k = 0; k < 8; k++) { g.fillStyle = k % 2 ? '#fff6e6' : color; g.fillRect(k * 16, 0, 16, 32); }
       const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.DoubleSide });
     };
@@ -529,7 +544,7 @@ export class Scene3D {
   // 玩家心情：棋子頭上冒出表情泡泡，開心會跳、難過會發抖垂頭
   emote(pi, emoji, mood) {
     const tk = this.tokens[pi]; if (!tk || !tk.visible) return;
-    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d', CTX2D);
     g.fillStyle = mood === 'sad' ? '#e8eef7' : mood === 'happy' ? '#fff6d6' : '#ffffff';
     g.strokeStyle = mood === 'sad' ? '#5b7aa6' : mood === 'happy' ? '#e0a21e' : '#999'; g.lineWidth = 6;
     g.beginPath(); g.arc(64, 56, 50, 0, Math.PI * 2); g.fill(); g.stroke();
@@ -596,7 +611,9 @@ export class Scene3D {
     this.resize();
   }
 
+  flushTweens() { const tw = this.tweens; this.tweens = []; for (const f of tw) f(1e9); this.dirty = true; }
   tween(dur, fn) {
+    if (document.hidden || this.fast) { fn(1); this.dirty = true; return Promise.resolve(); }
     return new Promise(res => {
       let t = 0;
       this.tweens.push(dt => { t += dt; const k = Math.min(1, t / dur); fn(k); if (k >= 1) { res(); return false; } });
