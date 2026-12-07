@@ -207,6 +207,50 @@ export function figurine(prof, color) {
   return g;
 }
 
+// 各區不同風格的房子與旅館（放在棋盤外側的桌面上）
+function boxM(g, w, h, d, color, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), plastic(color)); m.position.set(x, y + h / 2, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; }
+function gable(g, w, h, d, color, y, x = 0, z = 0) {           // 斜屋頂
+  const shape = new THREE.Shape(); shape.moveTo(-w / 2, 0); shape.lineTo(w / 2, 0); shape.lineTo(0, h); shape.lineTo(-w / 2, 0);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false }); geo.translate(0, 0, -d / 2);
+  const m = new THREE.Mesh(geo, plastic(color)); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m;
+}
+function windows(g, w, h, d, rows, cols, y0, color = '#cfe8ff') {
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w / (cols * 1.8), h / (rows * 2.2), 0.01), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, roughness: 0.2 }));
+    m.position.set(-w / 2 + (c + 0.5) * w / cols, y0 + (r + 0.5) * h / rows, d / 2 + 0.006); g.add(m);
+  }
+}
+const STYLES = [
+  { // 外島：閩式石頭厝、燕尾古厝
+    house: g => { boxM(g, 0.2, 0.18, 0.2, '#b8afa0'); gable(g, 0.24, 0.12, 0.22, '#b5442d', 0.18); },
+    hotel: g => { boxM(g, 0.78, 0.32, 0.42, '#c9bfae'); gable(g, 0.86, 0.22, 0.46, '#a83a26', 0.32); for (const x of [-0.44, 0.44]) { const t = boxM(g, 0.08, 0.06, 0.46, '#a83a26', x, 0.48); t.rotation.z = x > 0 ? -0.6 : 0.6; } windows(g, 0.78, 0.32, 0.42, 1, 4, 0.02, '#ffe3a3'); } },
+  { // 東南：海邊木屋、度假木造旅館
+    house: g => { boxM(g, 0.2, 0.17, 0.2, '#d9b48a'); gable(g, 0.25, 0.11, 0.23, '#4e8fb5', 0.17); },
+    hotel: g => { boxM(g, 0.82, 0.42, 0.44, '#e3c497'); boxM(g, 0.86, 0.04, 0.5, '#8a5a32', 0, 0.42); boxM(g, 0.7, 0.2, 0.38, '#e8cfa5', 0, 0.46); gable(g, 0.8, 0.16, 0.44, '#3f7fa6', 0.66); windows(g, 0.82, 0.42, 0.44, 2, 4, 0, '#bfe6ff'); } },
+  { // 山海：山中小木屋、溫泉旅館
+    house: g => { boxM(g, 0.2, 0.17, 0.2, '#8a5a3c'); gable(g, 0.26, 0.15, 0.23, '#2f6e4e', 0.17); },
+    hotel: g => { boxM(g, 0.8, 0.5, 0.44, '#9b6a48'); gable(g, 0.9, 0.26, 0.5, '#2f6e4e', 0.5); windows(g, 0.8, 0.5, 0.44, 2, 4, 0, '#ffd9a0'); const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 8), plastic('#6b6b6b')); c.position.set(0.25, 0.85, 0); g.add(c); } },
+  { // 嘉雲：紅磚三合院、紅磚大旅社
+    house: g => { boxM(g, 0.21, 0.16, 0.2, '#b5523b'); gable(g, 0.25, 0.1, 0.23, '#7a3020', 0.16); boxM(g, 0.06, 0.1, 0.01, '#5a3a20', 0, 0, 0.105); },
+    hotel: g => { boxM(g, 0.8, 0.58, 0.44, '#b5523b'); boxM(g, 0.84, 0.05, 0.48, '#e9dcbc', 0, 0.58); windows(g, 0.8, 0.58, 0.44, 3, 4, 0, '#ffe3a3'); boxM(g, 0.3, 0.1, 0.02, '#c8372d', 0, 0.62, 0.23); } },
+  { // 中部：透天厝、商務旅館
+    house: g => { boxM(g, 0.18, 0.36, 0.2, '#e8e0cf'); boxM(g, 0.2, 0.03, 0.06, '#9aa3ad', 0, 0.2, 0.12); boxM(g, 0.2, 0.03, 0.22, '#8a7a66', 0, 0.36); windows(g, 0.18, 0.36, 0.2, 2, 1, 0); },
+    hotel: g => { boxM(g, 0.66, 0.9, 0.44, '#d9d3c4'); boxM(g, 0.7, 0.05, 0.48, '#6b6b6b', 0, 0.9); windows(g, 0.66, 0.9, 0.44, 5, 3, 0); boxM(g, 0.4, 0.12, 0.02, '#e0a21e', 0, 0.78, 0.23); } },
+  { // 港都：藍白港邊公寓、港景飯店
+    house: g => { boxM(g, 0.2, 0.3, 0.2, '#f3f6f8'); boxM(g, 0.21, 0.08, 0.21, '#2b6cb0', 0, 0.3); windows(g, 0.2, 0.3, 0.2, 2, 2, 0, '#9ad0ff'); },
+    hotel: g => { boxM(g, 0.62, 1.0, 0.44, '#f3f6f8'); for (let k = 0; k < 4; k++) boxM(g, 0.64, 0.03, 0.46, '#2b6cb0', 0, 0.22 + k * 0.22); boxM(g, 0.5, 0.12, 0.36, '#2b6cb0', 0, 1.0); windows(g, 0.62, 1.0, 0.44, 4, 3, 0, '#9ad0ff'); } },
+  { // 科技：玻璃辦公樓、現代飯店
+    house: g => { boxM(g, 0.19, 0.42, 0.19, '#7fb3c9'); boxM(g, 0.2, 0.02, 0.2, '#dfe7ea', 0, 0.42); windows(g, 0.19, 0.42, 0.19, 4, 2, 0, '#e6fbff'); },
+    hotel: g => { boxM(g, 0.5, 1.25, 0.4, '#5f9fbf'); boxM(g, 0.3, 0.25, 0.3, '#5f9fbf', 0.2, 1.25); windows(g, 0.5, 1.25, 0.4, 7, 3, 0, '#e6fbff'); const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.02, 0.3, 6), plastic('#dfe7ea')); sp.position.set(-0.1, 1.4, 0); g.add(sp); } },
+  { // 雙北：都市大樓、摩天大樓飯店
+    house: g => { boxM(g, 0.19, 0.55, 0.19, '#4a5a6a'); boxM(g, 0.15, 0.1, 0.15, '#4a5a6a', 0, 0.55); windows(g, 0.19, 0.55, 0.19, 5, 2, 0, '#ffe9a8'); },
+    hotel: g => { for (let k = 0; k < 4; k++) boxM(g, 0.5 - k * 0.08, 0.42, 0.4 - k * 0.06, '#3d4c5c', 0, k * 0.42); windows(g, 0.5, 0.42, 0.4, 2, 3, 0, '#ffe9a8'); const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.02, 0.4, 6), plastic('#c9d3dc')); sp.position.y = 1.88; g.add(sp); boxM(g, 0.3, 0.08, 0.02, '#c8372d', 0, 0.5, 0.205); } },
+];
+export function building(region, hotel) {
+  const g = new THREE.Group(); const st = STYLES[region] || STYLES[4];
+  (hotel ? st.hotel : st.house)(g); return g;
+}
+
 function house(hotel) {
   const grp = new THREE.Group();
   const mat = plastic(hotel ? '#c8372d' : '#2f9e55');
@@ -521,10 +565,15 @@ export class Scene3D {
       flag.position.copy(center).add(inw.clone().multiplyScalar(CELL * 0.4)); flag.position.y += 0.02; flag.castShadow = true;
       grp.add(flag);
       const across = new THREE.Vector3(-inw.z, 0, inw.x);
-      if (c.level >= 5) { const h = house(true); h.position.copy(center).add(inw.clone().multiplyScalar(-CELL * 0.36)); h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h); }
+      // 房子蓋在棋盤外側的桌面上（面向外面），旅館是一整棟
+      const out = center.clone().add(inw.clone().multiplyScalar(-(CELL * 0.5 + 0.34))); out.y = 0;
+      const region = BOARD[i].region; const face = Math.atan2(-inw.x, -inw.z);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(CELL * 0.94, 0.03, 0.56), new THREE.MeshStandardMaterial({ color, roughness: 0.6, transparent: true, opacity: 0.55 }));
+      base.position.copy(out); base.position.y = 0.015; base.rotation.y = face; base.receiveShadow = true; grp.add(base);
+      if (c.level >= 5) { const h = building(region, true); h.position.copy(out); h.position.y = 0.03; h.rotation.y = face; grp.add(h); }
       else for (let k = 0; k < c.level; k++) {
-        const h = house(false); h.position.copy(center).add(inw.clone().multiplyScalar(-CELL * 0.36)).add(across.clone().multiplyScalar((k - 1.5) * 0.22)); h.scale.setScalar(0.9);
-        h.rotation.y = Math.atan2(inw.x, inw.z); grp.add(h);
+        const h = building(region, false); h.position.copy(out).add(across.clone().multiplyScalar((k - 1.5) * 0.23)); h.position.y = 0.03;
+        h.rotation.y = face; grp.add(h);
       }
       this.scene.add(grp); this.cityObjs[i] = { key, group: grp };
       // 剛蓋好的有長出來的動畫
