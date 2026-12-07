@@ -108,3 +108,66 @@ export function playEffects(s, events) {
   }
   return wait;
 }
+
+// ===== 心情：每個事件對應每位相關玩家的表情 =====
+function cardMood(card) {
+  if (!card) return null;
+  switch (card.kind) {
+    case 'cash': return card.amount > 0 ? ['😆', 'happy'] : ['😣', 'sad'];
+    case 'salaryMonths': return ['🤩', 'happy'];
+    case 'raise': return ['😆', 'happy'];
+    case 'expense': return card.amount > 0 ? ['😒', 'sad'] : ['😊', 'happy'];
+    case 'perProperty': case 'repairs': return ['😫', 'sad'];
+    case 'scam': case 'goJail': return ['😱', 'sad'];
+    case 'skip': return ['😴', 'sad'];
+    case 'jailFree': return ['😏', 'happy'];
+    case 'moveTo': case 'nearestStation': return ['😮', 'meh'];
+    case 'back': return ['😅', 'meh'];
+    case 'payEach': return ['😓', 'sad'];
+    case 'collectEach': return ['🥳', 'happy'];
+    case 'stockMove': return card.pct > 0 ? ['📈', 'happy'] : ['😰', 'sad'];
+    case 'typhoon': return ['😨', 'sad'];
+    case 'allCash': return ['🎁', 'happy'];
+    case 'allExpense': return ['😒', 'sad'];
+    case 'invest': return ['🤔', 'meh'];
+  }
+  return null;
+}
+export function moods(s, events, prev) {
+  const out = []; const add = (p, e, m) => { if (p != null && !out.some(x => x.p === p)) out.push({ p, emoji: e, mood: m }); };
+  for (const e of events) {
+    switch (e.t) {
+      case 'toll': add(e.p, '😭', 'sad'); add(e.to, '🤑', 'happy'); break;
+      case 'tax': add(e.p, '😩', 'sad'); break;
+      case 'payday': add(e.p, '😄', 'happy'); break;
+      case 'buy': add(e.p, '😎', 'happy'); break;
+      case 'build': add(e.p, '💪', 'happy'); break;
+      case 'investWin': add(e.p, '🥳', 'happy'); break;
+      case 'investLose': add(e.p, '😱', 'sad'); break;
+      case 'jail': add(e.p, '😵', 'sad'); break;
+      case 'bankrupt': add(e.p, '💀', 'sad'); break;
+      case 'free': add(e.p, '🎉', 'happy'); break;
+      case 'role': add(e.p, '🤩', 'happy'); break;
+      case 'win': add(e.p, '🏆', 'happy'); break;
+    }
+  }
+  // 抽到機會／命運卡：卡片內容決定心情（確認後生效時再表現一次）
+  if (s.phase === 'card' && s.pending && (s.pending.kind === 'chance' || s.pending.kind === 'fate')) {
+    const m = cardMood(s.pending.card); if (m) add(s.cur, m[0], m[1]);
+  }
+  if (s.phase === 'decide' && s.pending && s.pending.kind === 'doodad') add(s.cur, '😅', 'meh');
+  if (s.phase === 'decide' && s.pending && s.pending.kind === 'invest') add(s.cur, '🤔', 'meh');
+  // 其他錢的變化
+  const sums = {};
+  for (const e of events) if (e.t === 'cash' && e.d) sums[e.p] = (sums[e.p] || 0) + e.d;
+  for (const [p, d] of Object.entries(sums)) add(+p, d > 0 ? '😊' : '😟', d > 0 ? 'happy' : 'sad');
+  return out;
+}
+export function chipEmote(i, emoji, mood) {
+  const c = document.querySelector(`[data-chip="${i}"]`); if (!c) return;
+  const r = c.getBoundingClientRect();
+  const el = document.createElement('div'); el.className = 'fxemote ' + mood; el.textContent = emoji;
+  el.style.left = (r.left + r.width - 26) + 'px'; el.style.top = (r.top + 4) + 'px';
+  stage().appendChild(el); setTimeout(() => el.remove(), 2300);
+  c.classList.remove('mood-happy', 'mood-sad'); void c.offsetWidth; c.classList.add('mood-' + mood); setTimeout(() => c.classList.remove('mood-' + mood), 1200);
+}

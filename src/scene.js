@@ -481,6 +481,31 @@ export class Scene3D {
     }
   }
 
+  // 玩家心情：棋子頭上冒出表情泡泡，開心會跳、難過會發抖垂頭
+  emote(pi, emoji, mood) {
+    const tk = this.tokens[pi]; if (!tk || !tk.visible) return;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+    g.fillStyle = mood === 'sad' ? '#e8eef7' : mood === 'happy' ? '#fff6d6' : '#ffffff';
+    g.strokeStyle = mood === 'sad' ? '#5b7aa6' : mood === 'happy' ? '#e0a21e' : '#999'; g.lineWidth = 6;
+    g.beginPath(); g.arc(64, 56, 50, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(52, 100); g.lineTo(64, 124); g.lineTo(76, 100); g.fill();
+    g.font = '64px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(emoji, 64, 60);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    sp.renderOrder = 10; sp.scale.setScalar(0.01); this.scene.add(sp);
+    const base = tk.position.clone(); const y0 = TOP + 1.05;
+    this.tween(2.4, t => {
+      const pop = t < 0.15 ? t / 0.15 : 1; const fade = t > 0.8 ? 1 - (t - 0.8) / 0.2 : 1;
+      sp.scale.setScalar(1.05 * (pop < 1 ? 0.3 + 0.9 * pop - 0.2 * Math.sin(pop * Math.PI) : 1));
+      sp.position.set(tk.position.x, y0 + t * 0.35, tk.position.z); sp.material.opacity = fade;
+      if (t >= 1) { this.scene.remove(sp); tex.dispose(); }
+    });
+    // 棋子動作
+    if (mood === 'happy') this.tween(0.9, t => { tk.position.y = base.y + Math.abs(Math.sin(t * Math.PI * 2)) * 0.35 * (1 - t * 0.3); tk.rotation.y = t * Math.PI * 2; if (t >= 1) { tk.position.y = base.y; tk.rotation.y = 0; } });
+    else if (mood === 'sad') this.tween(1.2, t => { tk.rotation.z = Math.sin(t * Math.PI * 10) * 0.12 * (1 - t); tk.scale.y = 0.82 * (1 - 0.12 * Math.sin(t * Math.PI)); if (t >= 1) { tk.rotation.z = 0; tk.scale.y = 0.82; } });
+    else this.tween(0.5, t => { tk.position.y = base.y + Math.sin(t * Math.PI) * 0.15; if (t >= 1) tk.position.y = base.y; });
+  }
+
   // 抽卡：卡片從牌堆飛起、翻面
   async drawCard(deckName) {
     const deck = this.decks[deckName]; if (!deck) return;

@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -33,6 +35,7 @@ jobs:
           node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log('金鑰類型:',j.type,'專案:',j.project_id,'有私鑰:',!!j.private_key,'帳戶結尾:',String(j.client_email||'').split('@')[1])" "$RUNNER_TEMP/sa.json" || { echo '::error::FIREBASE_SERVICE_ACCOUNT 不是有效的 JSON，請重新貼上整個 .json 檔內容'; exit 1; }
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           npx --yes firebase-tools@13 deploy --only hosting,database --project taiwan-monopoly-7ddd6 --non-interactive
+          echo "已部署版本：$(cat dist/version.txt)"
       - name: 尚未設定部署金鑰
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

@@ -9,7 +9,7 @@ import { assetSaleValue, citySaleValue, maxRaise } from './engine.js';
 import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, MAX_LEVEL } from './data.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
 import { sfx, unlock, setMusic, setSfx, audioPrefs } from './audio.js';
-import { playEffects } from './fx.js';
+import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
 document.addEventListener('pointerdown', () => unlock(), { capture: true });
 document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, { capture: true });
@@ -33,6 +33,8 @@ function cardIcon(kind, card) {
 }
 
 const $ui = document.getElementById('ui');
+export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '開發版';
+{ const v = document.createElement('div'); v.className = 'version'; v.textContent = '版本 ' + VERSION; document.body.appendChild(v); }
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
   get(k, d) { try { const v = localStorage.getItem('tm_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -86,6 +88,7 @@ function showHome() {
     <div class="row"><button id="create">建立房間</button><button id="join">加入房間</button></div>
     ${last ? `<button class="ghost" id="rejoin">回到上次的房間 ${esc(last.code)}</button>` : ''}
     <div class="err" id="err"></div>
+    <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
     <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。被動月收入最先到 100 萬的人獲勝！</div>
   </div></div>`;
   const nm = () => { const v = document.getElementById('nm').value.trim(); if (!v) { document.getElementById('err').textContent = '請先輸入暱稱'; return null; } store.set('name', v); return v; };
@@ -363,6 +366,7 @@ async function present(s, instant) {
     if (s.fx.some(e => e.t === 'jail')) sfx.bad();
     const fxWait = playEffects(s, s.fx.filter(e => ['toll', 'tax', 'payday', 'buy', 'build', 'investWin', 'investLose', 'jail', 'bankrupt', 'free'].includes(e.t)));
     G.fxWait = fxWait;
+    G.pendingMoods = moods(s, s.fx);
     if (G.shown && G.shown.cur !== s.cur && G.mySeats.has(s.cur) && !s.players[s.cur].ai) sfx.turn();
   }
   if (!G.shown || G.shown.seq !== s.seq) G.phaseSince = Date.now();
@@ -376,6 +380,7 @@ async function present(s, instant) {
     if (s.fx.some(e => e.t === 'free')) toast('🎉 財務自由！');
   }
   renderGame();
+  if (G.pendingMoods) { for (const m of G.pendingMoods) { scene.emote(m.p, m.emoji, m.mood); chipEmote(m.p, m.emoji, m.mood); } G.pendingMoods = null; }
   if (!instant && G.fxWait) { await sleep(Math.min(1400, G.fxWait)); G.fxWait = 0; }
   else if (s.phase !== 'decide' && s.fx.some(e => e.t === 'move')) await sleep(350);
 }
@@ -795,6 +800,7 @@ function menuHTML() {
     <button id="mmusic">${audioPrefs().music ? '✅' : '⬜'} 背景音樂</button>
     <button id="msfx">${audioPrefs().sfx ? '✅' : '⬜'} 音效</button>
     ${G.mode === 'online-game' ? `<div class="small">房號 ${esc(G.room.code)}${G.room.isHost ? '・你是房主，離開時遊戲會暫停，回來後可以繼續' : ''}</div>` : '<div class="small">本機遊戲會自動存檔。</div>'}
+    <div class="small">版本 ${esc(VERSION)}</div>
     <button class="primary" id="mquit">離開遊戲</button><button id="mclose">繼續玩</button>
   </div></div></div>`;
 }

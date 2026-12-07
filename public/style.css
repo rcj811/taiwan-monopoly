@@ -198,3 +198,13 @@ h1,h2,h3{margin:0;line-height:1.1}
 body.fxshake #stage,body.fxshake #ui{animation:fxshake .6s}
 @keyframes fxshake{10%,90%{transform:translate(-2px,1px)}20%,80%{transform:translate(4px,-2px)}30%,50%,70%{transform:translate(-7px,3px)}40%,60%{transform:translate(7px,-3px)}}
 @media(prefers-reduced-motion:reduce){.fxbanner,.fxstamp,.fxbars,.fxhammer,.fxspark,.fxicon,.fxcloud{animation:none}}
+
+.fxemote{position:fixed;font-size:34px;z-index:41;animation:fxemote 2.2s ease-out forwards;filter:drop-shadow(0 3px 3px rgba(0,0,0,.3))}
+@keyframes fxemote{0%{transform:scale(.2) translateY(10px);opacity:0}15%{transform:scale(1.25);opacity:1}30%{transform:scale(1)}80%{opacity:1}100%{transform:translateY(-30px);opacity:0}}
+.chip.mood-happy{animation:chiphappy .6s ease 2}
+.chip.mood-sad{animation:chipsad .5s ease 2}
+@keyframes chiphappy{50%{transform:translateY(-6px) scale(1.03)}}
+@keyframes chipsad{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+@media(prefers-reduced-motion:reduce){.fxemote,.chip.mood-happy,.chip.mood-sad{animation:none}}
+.version{position:fixed;left:8px;bottom:max(4px,env(safe-area-inset-bottom));font-size:11px;color:rgba(246,239,220,.75);background:rgba(20,12,8,.45);padding:2px 8px;border-radius:8px;z-index:5;pointer-events:none}
+@media(min-width:900px){.version{left:auto;right:8px}}
