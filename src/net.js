@@ -163,6 +163,7 @@ export class Room {
       if (c && this.unsubs.length) { t.onDisconnectSet(me + '/online', false); t.update(me, { online: true, t: Date.now() }); }
     });
     t.onDisconnectSet(me + '/online', false);
+    this.heartbeat(); this.hb = setInterval(() => this.heartbeat(), 60000);
     this.unsubs.push(
       t.on(this.base + '/meta', v => {
         this.meta = v; this.emit('meta');
@@ -171,12 +172,33 @@ export class Room {
       }),
       t.on(this.base + '/seats', v => { this.seats = toArr(v); this.emit('seats'); }),
       t.on(this.base + '/members', v => { this.members = v || {}; this.emit('members'); if (this.isHost) this.autoSeat(); }),
-      t.on(this.base + '/state', v => { if (v && v.json) { this.state = JSON.parse(v.json); this.emit('state'); } }),
+      t.on(this.base + '/state', v => { if (v && v.json) { this.state = JSON.parse(v.json); this.state.hist = this.hist || {}; this.emit('state'); } }),
+      // 股價歷史很大，只在換月時另外寫一次，不跟著每個動作傳
+      t.on(this.base + '/hist', v => { if (v && v.json) { this.hist = JSON.parse(v.json); if (this.state) this.state.hist = this.hist; this.emit('hist'); } }),
       t.onChildAddedLast(this.base + '/chat', 30, (k, v) => { this.chat.push(v); if (this.chat.length > 50) this.chat.shift(); this.emit('chat'); }),
     );
   }
 
-  leave() { this.unsubs.forEach(u => u && u()); this.unsubs = []; this.t.set(`${this.base}/members/${this.uid}/online`, false); }
+  leave() { clearInterval(this.hb); this.unsubs.forEach(u => u && u()); this.unsubs = []; this.t.set(`${this.base}/members/${this.uid}/online`, false); }
+  // 有真人在房間就每分鐘回報一次；沒有人回報超過 30 分鐘的房間會被清掉
+  heartbeat() { this.t.update(`lobby/${this.code}`, { t: Date.now() }).catch(() => {}); }
+  async markOver(over) { await this.t.update(`lobby/${this.code}`, { over: !!over, t: Date.now() }).catch(() => {}); }
+  // 清掉已經沒人或已經結束的房間（任何人進來時順手清理）
+  static async cleanup(t) {
+    let all; try { all = await t.get('lobby'); } catch { return 0; }
+    const now = Date.now(); let n = 0;
+    for (const [code, v] of Object.entries(all || {})) {
+      if (!v || typeof v.t !== 'number') continue;
+      const stale = now - v.t > ABANDON_MS || (v.over && now - v.t > OVER_MS);
+      if (!stale) continue;
+      try { await t.remove(`rooms/${code}`); await t.remove(`lobby/${code}`); n++; } catch { /* 規則不允許就略過 */ }
+    }
+    return n;
+  }
+  // 房號是否還有效（給首頁「回到上次的房間」用）
+  static async alive(t, code) {
+    try { const v = await t.get(`lobby/${code}`); return !!v && !v.over && Date.now() - (v.t || 0) < ABANDON_MS; } catch { return false; }
+  }
 
   async rename(name) {
     name = String(name).trim().slice(0, 12); if (!name) return;
@@ -202,7 +224,11 @@ export class Room {
   async setSeats(seats) { await this.t.set(this.base + '/seats', seats); }
   async setSettings(settings) { await this.t.update(this.base + '/meta', { settings }); }
   async setReady(ready) { await this.t.update(`${this.base}/members/${this.uid}`, { ready }); }
-  async writeState(state) { await this.t.set(this.base + '/state', { json: JSON.stringify(state), seq: state.seq }); }
+  async writeState(state) {
+    const { hist, ...rest } = state;
+    if (hist && (state.month !== this.histMonth || !this.hist)) { this.histMonth = state.month; this.hist = hist; await this.t.set(this.base + '/hist', { json: JSON.stringify(hist), m: state.month || 0 }); }
+    await this.t.set(this.base + '/state', { json: JSON.stringify(rest), seq: state.seq });
+  }
   async setStatus(status) { await this.t.update(this.base + '/meta', { status }); }
   async sendAction(a) { await this.t.push(this.base + '/actions', { uid: this.uid, a, t: Date.now() }); }
   async sendChat(text) {
@@ -219,4 +245,5 @@ export class Room {
   isOnline(uid) { const m = this.members[uid]; return !!(m && m.online); }
   async close() { await this.t.remove(this.base); await this.t.remove(`lobby/${this.code}`); }
 }
+export const ABANDON_MS = 30 * 60000, OVER_MS = 5 * 60000;
 const toArr = v => (Array.isArray(v) ? v : v ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []);

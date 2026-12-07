@@ -50,7 +50,7 @@ export const UTILITY_MULT = [4 * U, 10 * U];   // 骰子點數 × 8,000（一家
 // 蓋房子：走到自己的城市就能加蓋一層。1～4 棟房子，第 5 次蓋成旅館（最高級）
 export const BUILD_COST_RATE = 0.5;
 export const MAX_LEVEL = 5;
-export const RENT_RATE = 0.45;        // 每月租金（被動收入）= 過路費 × 45%
+export const RENT_RATE = 0.8;         // 每月租金（被動收入）= 過路費 × 80%
 export const START_CASH = 1500 * U;   // 起始資金 300 萬
 export const BAIL = 50 * U;           // 保釋金 10 萬
 export const PASSIVE_GOAL = 100 * WAN; // 被動月收入 100 萬
@@ -72,16 +72,7 @@ export const PROFESSIONS = [
   { id: 'civil', name: '公務員', salary: 52000, tax: 2500, homeLoanPay: 13000, carPay: 4000, cardPay: 1500, otherExp: 16000, childExp: 6500, homeLoan: 2700000, carLoan: 160000, cardDebt: 30000, savings: 120000, desc: '鐵飯碗，收入穩定、存款最多。' },
 ];
 
-// 股票（虛構公司），一張 = 1000 股；div = 每次發薪日每股配息
-export const STOCKS = [
-  { id: 'FMS', name: '福爾摩沙晶圓', base: 600, vol: 0.06, div: 0 },
-  { id: 'YSE', name: '玉山電子', base: 120, vol: 0.08, div: 0.4 },
-  { id: 'HCS', name: '黑潮航運', base: 80, vol: 0.13, div: 0 },
-  { id: 'ALS', name: '阿里山茶業', base: 45, vol: 0.05, div: 0.3 },
-  { id: 'PNB', name: '鳳梨生技', base: 30, vol: 0.2, div: 0 },
-  { id: 'NMS', name: '夜市餐飲', base: 55, vol: 0.07, div: 0.35 },
-];
-export const LOT = 1000;
+export { STOCKS, LOT } from './stocks.js';
 
 // 投資機會卡：re 房地產、biz 生意（cashflow 為每月淨收入，mortgage = cost - down）
 // stock：以特價買進某支股票
@@ -149,7 +140,7 @@ export const MARKETS = [
   { kind: 'offer', tag: 'apartment', priceMult: 1.4, text: '都更建商收購公寓，出價是成本的 1.4 倍。' },
   { kind: 'offer', tag: 'franchise', priceMult: 1.8, text: '有人想買下你的加盟店，出價是成本的 1.8 倍。' },
   { kind: 'cityOffer', mult: 1.5, text: '房市過熱！建商收購 {region} 城市，出價是房價的 1.5 倍。' },
-  { kind: 'stockMove', stock: 'FMS', pct: 0.35, text: '福爾摩沙晶圓 AI 訂單爆量，股價大漲 35%！' },
+  { kind: 'stockMove', sector: 'semi', pct: 0.15, text: 'AI 熱潮再起！半導體族群全面大漲 15%。' },
   { kind: 'stockMove', stock: 'PNB', pct: 2.5, text: '鳳梨生技新藥獲准上市，股價飆漲 250%！' },
   { kind: 'stockMove', stock: 'HCS', pct: 1.2, text: '貨櫃塞港，黑潮航運運價暴漲，股價大漲 120%！' },
   { kind: 'stockMove', stock: 'YSE', pct: -0.3, text: '玉山電子財報不如預期，股價下跌 30%。' },
@@ -217,8 +208,8 @@ export const CHANCES = [
   { kind: 'cash', amount: -30000, text: '闖紅燈加上沒繳罰單，被罰 3 萬。' },
   { kind: 'payEach', amount: 100000, text: '當選社區主委，請大家吃飯：付每位玩家 10 萬。' },
   { kind: 'cash', amount: 300000, text: '房屋貸款保證金退回 30 萬。' },
-  { kind: 'stockMove', stock: 'FMS', pct: 0.35, text: '福爾摩沙晶圓 AI 訂單爆量，股價大漲 35%！' },
-  { kind: 'stockMove', stock: 'PNB', pct: 2.0, text: '鳳梨生技新藥獲准上市，股價飆漲 200%！' },
+  { kind: 'stockMove', sector: 'semi', pct: 0.15, text: 'AI 熱潮再起！半導體族群全面大漲 15%。' },
+  { kind: 'stockMove', sector: 'ship', pct: 0.25, text: '運價飆漲！航運族群大漲 25%。' },
   { kind: 'stockMove', stock: 'all', pct: -0.25, text: '國際股災！所有股票下跌 25%。' },
   { kind: 'stockMove', stock: 'all', pct: 0.2, text: '台股創新高！所有股票上漲 20%。' },
   { kind: 'typhoon', cost: 20000, text: '颱風來襲！每位玩家每一筆地產要付修繕費 2 萬。' },

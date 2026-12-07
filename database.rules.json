@@ -1,14 +1,17 @@
 {
   "rules": {
     "lobby": {
+      ".read": "auth != null",
       "$code": {
         ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('h').val() === auth.uid)",
-        ".validate": "!newData.exists() || newData.child('h').val() === auth.uid"
+        ".write": "auth != null && (!data.exists() || data.child('h').val() === auth.uid || (!newData.exists() && (data.child('t').val() < now - 1800000 || (data.child('over').val() === true && data.child('t').val() < now - 300000))))",
+        ".validate": "!newData.exists() || newData.child('h').val() === data.child('h').val() || (!data.exists() && newData.child('h').val() === auth.uid)",
+        "t": { ".write": "auth != null && data.parent().exists()", ".validate": "newData.isNumber() && newData.val() <= now + 60000" }
       }
     },
     "rooms": {
       "$code": {
+        ".write": "auth != null && !newData.exists() && (!root.child('lobby').child($code).exists() || root.child('lobby').child($code).child('t').val() < now - 1800000 || (root.child('lobby').child($code).child('over').val() === true && root.child('lobby').child($code).child('t').val() < now - 300000))",
         "$key": {
           ".read": "auth != null",
           ".write": "auth != null && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid) || data.child('meta/hostUid').val() === auth.uid)",
@@ -20,6 +23,9 @@
             ".write": "auth != null && (root.child('rooms').child($code).child($key).child('meta/hostUid').val() === auth.uid || newData.parent().child('meta/hostUid').val() === auth.uid)"
           },
           "state": {
+            ".write": "auth != null && root.child('rooms').child($code).child($key).child('meta/hostUid').val() === auth.uid"
+          },
+          "hist": {
             ".write": "auth != null && root.child('rooms').child($code).child($key).child('meta/hostUid').val() === auth.uid"
           },
           "members": {

@@ -90,7 +90,7 @@ export function aiAction(s, pi) {
       // 賣掉漲多的股票
       for (const st of STOCKS) {
         const sh = p.stocks[st.id] || 0;
-        if (sh >= LOT && s.stocks[st.id] >= st.base * (lv === 'hard' ? 1.4 : 1.25)) return { type: 'sellStock', id: st.id, lots: sh / LOT };
+        if (sh >= LOT && st.kind === 'stock' && s.stocks[st.id] >= st.base * (lv === 'hard' ? 1.5 : 1.35)) return { type: 'sellStock', id: st.id, lots: sh / LOT };
       }
       if (s.phase === 'action') {
         const mine = ownedCities(s, pi);
@@ -104,12 +104,12 @@ export function aiAction(s, pi) {
         // 還銀行借款
         if (p.bankLoan > 0 && p.cash > keep * 3 + 10000) return { type: 'repay', target: 'bank', amount: Math.min(p.bankLoan, Math.floor((p.cash - keep * 3) / 10000) * 10000) };
         if (lv === 'hard' && p.cardDebt > 0 && p.cash - p.cardDebt > keep * 3) return { type: 'repay', target: 'card', amount: p.cardDebt };
-        // 低價買配息股
-        if (lv === 'hard') {
-          for (const st of STOCKS) {
-            const pr = s.stocks[st.id];
-            if (st.div && pr <= st.base * 0.8 && p.cash - pr * LOT * 3 > keep * 4) return { type: 'buyStock', id: st.id, lots: 3 };
-          }
+        // 閒錢買高股息 ETF 存股（被動收入）
+        if (p.cash > keep * (lv === 'hard' ? 8 : 12)) {
+          const etfs = STOCKS.filter(st => st.kind === 'etf' && st.yld >= 6).sort((a, b) => (b.yld / s.stocks[b.id]) * st0(b) - (a.yld / s.stocks[a.id]) * st0(a));
+          const st = etfs[Math.floor(chance(s, pi, 9) * Math.min(4, etfs.length))];
+          const lots = Math.floor((p.cash - keep * 6) / (s.stocks[st.id] * LOT) * 0.5);
+          if (lots >= 1) return { type: 'buyStock', id: st.id, lots: Math.min(lots, 200) };
         }
       }
     }
@@ -119,12 +119,13 @@ export function aiAction(s, pi) {
   return null;
 }
 
+const st0 = st => st.base;
 // 教學提示：評估一個交易
 export function dealHint(s, pi, card) {
   if (!card) return '';
   if (card.kind === 'stock') {
     const st = STOCK_BY_ID[card.stock];
-    const r = card.price / st.base;
+    const r = card.price / st.base; void r;
     return r < 0.7 ? `目前價格只有平常的 ${Math.round(r * 100)}%，是相對便宜的時機，但股價可能還會再跌。` : '價格沒有特別便宜，買進後要等漲回才賺得到。';
   }
   const roi = card.cashflow * 12 / card.down;

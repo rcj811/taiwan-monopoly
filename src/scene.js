@@ -414,7 +414,7 @@ export class Scene3D {
     this.resize(); window.addEventListener('resize', () => this.resize());
     let last = performance.now();
     const loop = now => {
-      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const dt = Math.min(0.25, (now - last) / 1000); last = now; // 用真實時間，慢的手機動畫也會準時結束
       const busy = this.tweens.length > 0;
       this.tweens = this.tweens.filter(tw => tw(dt) !== false);
       const moved = ctl.update();

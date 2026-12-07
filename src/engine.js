@@ -4,11 +4,13 @@ import {
   BUILD_COST_RATE, MAX_LEVEL, LOAN_RATE, LOAN_UNIT, STATION_TILES, UTILITY_TILES, STATION_TOLLS, UTILITY_MULT,
   RENT_RATE, START_CASH, BAIL, PASSIVE_GOAL, MORTGAGE_RATE, UNMORTGAGE_RATE, JAIL, WAN, CITY_LOAN_DOWN,
 } from './data.js';
+import { STOCK_BY_ID as SBI, FREQ, SECTORS, COMPANY_EVENTS, SECTOR_EVENTS, MARKET_EVENTS } from './stocks.js';
 
 // 機會牌 = 大富翁事件 + 投資機會（約一半）
 export const CHANCE_DECK = [...CHANCES, ...INVESTMENTS.map(x => ({ ...x, kind: 'invest' }))];
 export const PLAYER_COLORS = ['#d23b3b', '#2b6cb0', '#2f9e55', '#e0a21e', '#8a4fc9', '#e0607e'];
-export const STOCK_BY_ID = Object.fromEntries(STOCKS.map(s => [s.id, s]));
+export const STOCK_BY_ID = SBI;
+const ROUNDS_PER_MONTH = 6;   // 約走完一圈 = 一個月
 const MAX_ROUNDS = 200;
 
 // ---------- 亂數（存在 state 裡，房主與重播一致） ----------
@@ -61,10 +63,9 @@ export function incomeBreakdown(s, pi) {
   const items = [];
   for (const i of ownedCities(s, pi)) { const r = cityRent(s, i); if (r) items.push({ name: BOARD[i].name + '（租金）', v: r }); }
   for (const a of p.assets) items.push({ name: a.name, v: a.cashflow });
-  for (const st of STOCKS) {
-    const sh = p.stocks[st.id] || 0;
-    if (sh && st.div) items.push({ name: st.name + ' 股利', v: Math.round(sh * st.div) });
-  }
+  let div = 0;
+  for (const st of STOCKS) { const sh = p.stocks[st.id] || 0; if (sh && st.yld) div += sh * s.stocks[st.id] * st.yld / 100 / 12; }
+  if (div) items.push({ name: '股票／ETF 股利（每月平均）', v: Math.round(div) });
   return items;
 }
 export function expenseBreakdown(s, pi) {
@@ -148,6 +149,7 @@ export function createGame(settings, seats, seed = Date.now(), now = Date.now())
     round: 1, turnActs: 0, seq: 0, fx: [], log: [], winner: null, startedAt: now,
   };
   for (const st of STOCKS) s.stocks[st.id] = st.base;
+  s.hist = Object.fromEntries(STOCKS.map(st => [st.id, [[st.base, st.base, st.base, st.base]]])); s.news = []; s.month = 1;
   s.decks.small = { order: shuffle(s, SMALL_DEALS.length), i: 0 };
   s.decks.big = { order: shuffle(s, BIG_DEALS.length), i: 0 };
   s.decks.doodad = { order: shuffle(s, DOODADS.length), i: 0 };
@@ -160,7 +162,7 @@ export function createGame(settings, seats, seed = Date.now(), now = Date.now())
       name: seat.name, uid: seat.uid || null, ai: seat.ai || false, color: PLAYER_COLORS[idx],
       prof: null, profName: '尚未抽職業', salary: 0, tax: 0, homeLoanPay: 0, carPay: 0, cardPay: 0, otherExp: 0, childExp: 0,
       homeLoan: 0, carLoan: 0, cardDebt: 0, bankLoan: 0, children: 0, cash: 0, pos: 0, skip: 0, charity: 0,
-      assets: [], stocks: {}, out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0, jail: 0, jailFree: 0,
+      assets: [], stocks: {}, out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0, jail: 0, jailFree: 0, month: 0,
     });
   });
   if (seats.every(x => x.prof)) {
@@ -235,7 +237,7 @@ function liquidateOne(s, pi) {
   const p = s.players[pi];
   for (const st of STOCKS) {
     const sh = p.stocks[st.id];
-    if (sh) { const v = sh * s.stocks[st.id]; p.cash += v; p.stocks[st.id] = 0; log(s, `${p.name}：被迫賣掉 ${st.name} 股票，拿回 ${fmt(v)}`, pi); return true; }
+    if (sh) { const v = Math.round(sh * s.stocks[st.id]); p.cash += v; p.stocks[st.id] = 0; log(s, `${p.name}：被迫賣掉 ${st.name} 股票，拿回 ${fmt(v)}`, pi); return true; }
   }
   if (p.assets.length) {
     const a = p.assets.shift(); const v = Math.round(a.down * 0.5) - (a.loanPay ? a.mortgage : 0);
@@ -264,18 +266,66 @@ function bankrupt(s, pi) {
 }
 
 // ---------- 發薪日、股價 ----------
-// 經過起點：領一年的現金流（每月現金流 × 12）
+// 經過起點 = 過了一個月：領這個月的現金流（股利另外依配息頻率發放）
 function payday(s, pi) {
-  const cf = cashflow(s, pi) * 12;
-  const p = s.players[pi];
-  if (cf >= 0) { p.cash += cf; fx(s, { t: 'cash', p: pi, d: cf }); fx(s, { t: 'payday', p: pi, amount: cf }); log(s, `💰 ${p.name}：經過起點，領到一年的現金流 ${fmt(cf)}`, pi); }
-  else { log(s, `⚠️ ${p.name}：經過起點，一年的現金流是負的 ${fmt(cf)}`, pi); forcePay(s, pi, -cf); }
-}
-function driftStocks(s) {
+  const p = s.players[pi]; p.month = (p.month || 0) + 1;
+  const stockDiv = incomeBreakdown(s, pi).filter(x => x.name.startsWith('股票')).reduce((t, x) => t + x.v, 0);
+  const cf = cashflow(s, pi) - stockDiv;   // 股利改成依實際配息月份發放
+  if (cf >= 0) { p.cash += cf; fx(s, { t: 'cash', p: pi, d: cf }); fx(s, { t: 'payday', p: pi, amount: cf }); log(s, `💰 ${p.name}：第 ${p.month} 個月，領到這個月的現金流 ${fmt(cf)}`, pi); }
+  else { log(s, `⚠️ ${p.name}：第 ${p.month} 個月，現金流是負的 ${fmt(cf)}`, pi); forcePay(s, pi, -cf); }
+  // 配息
+  let div = 0; const names = [];
   for (const st of STOCKS) {
-    const pr = s.stocks[st.id];
-    const change = (rand(s) * 2 - 1) * st.vol + 0.15 * (st.base - pr) / st.base;
-    s.stocks[st.id] = Math.max(1, Math.round(pr * (1 + change)));
+    const sh = p.stocks[st.id] || 0; if (!sh || !st.yld) continue;
+    const every = FREQ[st.freq].every; if (p.month % every) continue;
+    const v = Math.round(sh * s.stocks[st.id] * st.yld / 100 * every / 12); div += v; names.push(st.name);
+  }
+  if (div) { p.cash += div; fx(s, { t: 'cash', p: pi, d: div }); fx(s, { t: 'dividend', p: pi, amount: div }); log(s, `🪙 ${p.name}：領到股利 ${fmt(div)}（${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}）`, pi); }
+}
+// ---------- 股市：每月行情 + 隨機事件 ----------
+const between = (s, [a, b]) => a + rand(s) * (b - a);
+function movePrice(s, id, pct) { s.stocks[id] = Math.max(1, Math.round(s.stocks[id] * (1 + pct) * 100) / 100); }
+function etfReturn(st, ret, mkt) {
+  // ETF 跟著它追蹤的族群走；主動型多一點經理人的超額表現
+  const parts = st.style === 'div' ? ['fin', 'tele', 'elec', 'food'] : st.style === 'tech' ? ['semi', 'elec'] : st.style === 'semi' ? ['semi'] : null;
+  return parts ? parts.reduce((t, k) => t + (ret[k] ?? mkt), 0) / parts.length : mkt;
+}
+function pushNews(s, n) { s.news.push(n); if (s.news.length > 10) s.news.shift(); }
+function marketEvent(s) {
+  const r = rand(s);
+  const stocks = STOCKS.filter(x => x.kind === 'stock');
+  if (r < 0.55) {            // 公司事件
+    const st = stocks[Math.floor(rand(s) * stocks.length)]; const e = COMPANY_EVENTS[Math.floor(rand(s) * COMPANY_EVENTS.length)];
+    const pct = between(s, e.pct); movePrice(s, st.id, pct);
+    pushNews(s, { m: s.month, text: e.text.replace('{n}', st.name), moves: [[st.id, pct]] });
+  } else if (r < 0.88) {     // 產業事件
+    const e = SECTOR_EVENTS[Math.floor(rand(s) * SECTOR_EVENTS.length)]; const pct = between(s, e.pct);
+    const hit = stocks.filter(x => x.sector === e.sector);
+    for (const st of hit) movePrice(s, st.id, pct * (0.7 + rand(s) * 0.6));
+    for (const st of STOCKS.filter(x => x.kind === 'etf' && (x.style === e.sector || (x.style === 'tech' && (e.sector === 'semi' || e.sector === 'elec'))))) movePrice(s, st.id, pct * 0.5);
+    pushNews(s, { m: s.month, text: e.text, moves: hit.slice(0, 4).map(x => [x.id, pct]) });
+  } else {                   // 全市場
+    const e = MARKET_EVENTS[Math.floor(rand(s) * MARKET_EVENTS.length)]; const pct = between(s, e.pct);
+    for (const st of STOCKS) movePrice(s, st.id, pct * (e.hit && st.kind === 'stock' && e.hit.includes(st.sector) ? 1.4 : 1) * (st.kind === 'etf' ? 0.85 : 0.7 + rand(s) * 0.6));
+    pushNews(s, { m: s.month, text: e.text, moves: [['2330', pct], ['0050', pct * 0.85]], all: true });
+  }
+}
+function monthlyMarket(s) {
+  const mkt = (rand(s) - 0.47) * 0.06;   // 大盤（略為向上）
+  const ret = Object.fromEntries(Object.keys(SECTORS).map(k => [k, mkt + (rand(s) - 0.5) * 0.06]));
+  for (const st of STOCKS) {
+    let pct;
+    if (st.kind === 'etf') pct = etfReturn(st, ret, mkt) * (st.style === 'div' ? 0.7 : 1) + (rand(s) - 0.5) * (st.type === 'act' ? 0.03 : 0.01);
+    else pct = ret[st.sector] + (rand(s) - 0.5) * st.vol * 1.4 + 0.12 * (st.base - s.stocks[st.id]) / st.base * 0.2;
+    movePrice(s, st.id, pct);
+  }
+  if (!s.hist) s.hist = {};
+  for (const st of STOCKS) {
+    const h = (s.hist[st.id] = s.hist[st.id] || []);
+    const last = h[h.length - 1]; const o = last ? (Array.isArray(last) ? last[3] : last) : st.base; const c = s.stocks[st.id];
+    const hi = Math.max(o, c) * (1 + rand(s) * st.vol * 0.6), lo = Math.min(o, c) * (1 - rand(s) * st.vol * 0.6);
+    const r2 = v => Math.round(v * 100) / 100;
+    h.push([r2(o), r2(hi), r2(lo), r2(c)]); if (h.length > 36) h.shift();
   }
 }
 
@@ -325,7 +375,8 @@ function nextTurn(s, now) {
 }
 function onNewRound(s, now) {
   s.round++;
-  driftStocks(s);
+  if (rand(s) < 0.6) marketEvent(s);
+  if ((s.round - 1) % ROUNDS_PER_MONTH === 0) { s.month++; monthlyMarket(s); }
   const st = s.settings;
   if (st.winMode === 'time' && now - s.startedAt >= st.minutes * 60000) {
     const w = richest(s); return setWinner(s, w, `時間到！總資產最高（${wan(netWorth(s, w))}）。`);
@@ -406,8 +457,10 @@ function applyCard(s, pi, card) {
     case 'payEach': s.players.forEach((q, qi) => { if (qi !== pi && !q.out) forcePay(s, pi, card.amount, qi); }); return;
     case 'collectEach': s.players.forEach((q, qi) => { if (qi !== pi && !q.out) forcePay(s, qi, card.amount, pi); }); return;
     case 'stockMove': {
-      const ids = card.stock === 'all' ? STOCKS.map(x => x.id) : [card.stock];
-      for (const id of ids) s.stocks[id] = Math.max(1, Math.round(s.stocks[id] * (1 + card.pct))); return;
+      const ids = card.sector ? STOCKS.filter(x => x.sector === card.sector).map(x => x.id) : card.stock === 'all' ? STOCKS.map(x => x.id) : [card.stock];
+      for (const id of ids) movePrice(s, id, card.pct);
+      pushNews(s, { m: s.month, text: card.text, moves: ids.slice(0, 4).map(id => [id, card.pct]), all: card.stock === 'all' });
+      return;
     }
     case 'typhoon': s.players.forEach((q, qi) => { const n = ownedCities(s, qi).length; if (!q.out && n) forcePay(s, qi, n * card.cost); }); return;
     case 'perProperty': { const n = ownedCities(s, pi).length; if (n) gain(card.amount * n); else log(s, `${p.name}：沒有地產，不用繳`, pi); return; }
@@ -478,8 +531,15 @@ function market(s, pi, card) {
 
 // ---------- 套用動作 ----------
 // 回傳 null 表示成功，否則是錯誤訊息
+const ANYTIME = new Set(['buyStock', 'sellStock']);
 export function applyAction(s, pi, a, now = Date.now()) {
   if (s.phase === 'over') return '遊戲已結束';
+  if (ANYTIME.has(a.type)) {   // 股票隨時可以買賣，不用等輪到自己
+    const p = s.players[pi]; if (!p || p.out) return '你已經出局了';
+    if (s.phase === 'role') return '還沒開始';
+    s.fx = []; const err = optional(s, pi, p, a); if (err) return err;
+    s.seq++; checkWin(s); return null;
+  }
   if (pi !== s.cur) return '還沒輪到你';
   const p = s.players[pi];
   s.fx = [];
@@ -694,17 +754,18 @@ function optional(s, pi, p, a) {
     case 'buyStock': {
       const st = STOCK_BY_ID[a.id]; const lots = Math.floor(a.lots);
       if (!st || !(lots > 0)) return '數量不正確';
-      const cost = lots * LOT * s.stocks[a.id];
-      if (!spend(s, pi, cost)) return '錢不夠';
+      const cost = Math.round(lots * LOT * s.stocks[a.id]);
+      if (p.cash < cost) return '現金不夠（買股票不能自動借錢）';
+      p.cash -= cost; fx(s, { t: 'cash', p: pi, d: -cost });
       p.stocks[a.id] = (p.stocks[a.id] || 0) + lots * LOT;
-      log(s, `📈 ${p.name}：買進 ${st.name} ${lots} 張，每股 ${fmt(s.stocks[a.id])}`, pi); return null;
+      log(s, `📈 ${p.name}：買進 ${st.name}（${st.id}）${lots} 張，每股 $${s.stocks[a.id]}，共 ${fmt(cost)}`, pi); return null;
     }
     case 'sellStock': {
       const st = STOCK_BY_ID[a.id]; const lots = Math.floor(a.lots);
       if (!st || !(lots > 0) || (p.stocks[a.id] || 0) < lots * LOT) return '持股不夠';
-      const get = lots * LOT * s.stocks[a.id];
+      const get = Math.round(lots * LOT * s.stocks[a.id]);
       p.stocks[a.id] -= lots * LOT; p.cash += get; fx(s, { t: 'cash', p: pi, d: get });
-      log(s, `📉 ${p.name}：賣出 ${st.name} ${lots} 張，拿回 ${fmt(get)}`, pi); return null;
+      log(s, `📉 ${p.name}：賣出 ${st.name}（${st.id}）${lots} 張，每股 $${s.stocks[a.id]}，拿回 ${fmt(get)}`, pi); return null;
     }
     case 'loan': {
       const amt = Math.floor(a.amount / LOAN_UNIT) * LOAN_UNIT;

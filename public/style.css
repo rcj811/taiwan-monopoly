@@ -211,3 +211,29 @@ body.fxshake #stage,body.fxshake #ui{animation:fxshake .6s}
 .updbar{position:fixed;left:50%;top:max(8px,env(safe-area-inset-top));transform:translateX(-50%);z-index:50;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--green);color:#fff;font-weight:700;padding:8px 12px;border-radius:14px;box-shadow:var(--shadow);max-width:94vw}
 .updbar button{min-height:36px;padding:4px 12px}.updbar .ghost{color:#e6f5ec}
 .verwarn{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:var(--red);color:#fff;font-weight:700;padding:6px 12px;border-radius:10px;z-index:8;font-size:14px}
+
+/* 跑馬燈（台股：紅漲綠跌） */
+.up{color:#d23b3b}.down{color:#1f9d55}
+.ticker{position:absolute;left:0;right:0;top:0;height:28px;background:rgba(20,12,8,.88);color:#f6efdc;overflow:hidden;white-space:nowrap;font-size:14px;line-height:28px;z-index:6;border-bottom:1px solid rgba(255,255,255,.1)}
+.ticker .tk{display:inline-block;padding-left:100%;animation:tick 40s linear infinite}
+.ticker .tkitem{margin-right:48px}.ticker .up{color:#ff6b5e}.ticker .down{color:#4fd18b}
+@keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){.ticker .tk{animation-duration:200s}}
+.players{top:28px}
+.mypanel,.logpanel{top:calc(max(8px,env(safe-area-inset-top)) + 156px)}
+@media(min-width:900px){.topright{top:36px}.sheet{top:calc(max(8px,env(safe-area-inset-top)) + 156px)}}
+@media(max-width:899px){.mysum{top:calc(max(8px,env(safe-area-inset-top)) + 132px)}.topright{top:calc(max(8px,env(safe-area-inset-top)) + 188px)}.sheet{top:calc(max(8px,env(safe-area-inset-top)) + 186px)}}
+/* 股市面板 */
+.sheet.wide{width:min(640px,calc(100% - 16px))}
+@media(min-width:900px){.sheet.wide{right:356px;width:min(640px,calc(100% - 650px))}}
+.stabs button{min-width:0;flex:0 0 auto;padding:4px 10px;min-height:34px;font-size:14px}
+.slist{display:grid;gap:2px}
+.srow{display:grid;grid-template-columns:minmax(0,1fr) 90px 76px;gap:8px;align-items:center;padding:6px 6px;border-radius:8px;cursor:pointer;border-bottom:1px dashed var(--line)}
+.srow:hover,.srow.on{background:#fff6d8}
+.sprice{text-align:right}
+.sdetail{background:#fffaf0;border:2px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.chart{width:100%;height:170px;display:block;margin:6px 0}
+.mini.buy{background:#fbe3df}.mini.sell{background:#dff3e7}
+.turnbar .cd{flex-basis:100%;text-align:right;margin:0}
+.chip{position:relative}
+.chip .rank{font-size:12px;font-weight:900;color:#8a6d3b;line-height:1.2}

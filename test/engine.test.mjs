@@ -38,10 +38,10 @@ t('同色區買齊，空地過路費兩倍', () => {
   const s = g(); s.cities[37] = { owner: 0, level: 0 }; s.cities[39] = { owner: 0, level: 0 };
   assert.equal(cityToll(s, 39), BOARD[39].tolls[0] * 2);
 });
-t('經過起點領一年的現金流', () => {
+t('經過起點 = 一個月，領這個月的現金流', () => {
   const s = g(); s.players[0].pos = 38; const c0 = s.players[0].cash; const cf = cashflow(s, 0);
   const x = rollTo(s, 0, 3); // 停在第 1 格（馬祖），會進入買地決定
-  assert.equal(x.players[0].cash, c0 + cf * 12);
+  assert.equal(x.players[0].cash, c0 + cf);
 });
 t('走到「入獄」直接進監獄，付保釋金出獄', () => {
   const s = g(); s.players[0].pos = 28;
@@ -156,6 +156,27 @@ t('貸款投資失敗：生意收掉了，貸款還要繼續還', () => {
     return;
   }
   assert.fail('沒有出現失敗的情況');
+});
+t('股票隨時可以買賣（不用輪到自己），買股票不能自動借錢', () => {
+  const s = g(); s.cur = 0; const c1 = s.players[1].cash;
+  assert.equal(applyAction(s, 1, { type: 'buyStock', id: '0056', lots: 2 }, 0), null);
+  assert.equal(s.players[1].stocks['0056'], 2000); assert.equal(s.players[1].cash, c1 - 2000 * s.stocks['0056']);
+  assert.equal(s.cur, 0);
+  assert.equal(applyAction(s, 1, { type: 'sellStock', id: '0056', lots: 1 }, 0), null);
+  assert.match(applyAction(s, 1, { type: 'buyStock', id: '2330', lots: 999 }, 0), /現金不夠/);
+});
+t('配息依頻率發放：月配每個月、季配每三個月', () => {
+  const s = g(); s.players[0].cash = 9e7;
+  applyAction(s, 0, { type: 'buyStock', id: '00929', lots: 100 }, 0);   // 月配
+  applyAction(s, 0, { type: 'buyStock', id: '0056', lots: 100 }, 0);    // 季配
+  let months = [];
+  for (let m = 1; m <= 6; m++) {
+    s.players[0].pos = 38; const x = rollTo(s, 0, 3);
+    const d = x.fx.find(e => e.t === 'dividend'); months.push(d ? d.amount : 0);
+    Object.assign(s, x); s.cur = 0; s.phase = 'roll'; s.pending = null;
+  }
+  assert.ok(months.every(v => v > 0), '月配每個月都有');
+  assert.ok(months[2] > months[0] && months[5] > months[3], '第 3、6 個月多了季配');
 });
 t('勝利：被動月收入先達 100 萬', () => {
   const s = g(); s.players[0].assets.push({ id: 1, kind: 'biz', name: 'x', cost: 1, down: 1, mortgage: 0, cashflow: 1000000 });
