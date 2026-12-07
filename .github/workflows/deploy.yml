@@ -9,8 +9,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -20,7 +20,7 @@ jobs:
       - name: 建置
         run: npm run build
       - name: 上傳建置結果
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: taiwan-monopoly-web
           path: dist
@@ -29,7 +29,8 @@ jobs:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         if: ${{ env.SA != '' }}
         run: |
-          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log('金鑰類型:',j.type,'專案:',j.project_id,'有私鑰:',!!j.private_key,'帳戶結尾:',String(j.client_email||'').split('@')[1])" "$RUNNER_TEMP/sa.json" || { echo '::error::FIREBASE_SERVICE_ACCOUNT 不是有效的 JSON，請重新貼上整個 .json 檔內容'; exit 1; }
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           npx --yes firebase-tools@13 deploy --only hosting,database --project taiwan-monopoly-7ddd6 --non-interactive
       - name: 尚未設定部署金鑰
