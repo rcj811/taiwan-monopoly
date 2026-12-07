@@ -154,3 +154,9 @@ h1,h2,h3{margin:0;line-height:1.1}
   .topright{top:calc(max(8px,env(safe-area-inset-top)) + 160px)}
   .sheet{top:calc(max(8px,env(safe-area-inset-top)) + 158px)}
 }
+
+/* 彈出視窗永遠在最上層，不會被下方按鈕或面板擋住 */
+.modal{z-index:30;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+.modal .gcard{max-height:calc(100vh - 32px);overflow:auto}
+.xbtn{min-height:36px;min-width:36px;padding:4px 10px;background:rgba(255,255,255,.22);color:#fff;box-shadow:none;font-size:18px;line-height:1;border-radius:10px}
+.xbtn:hover{background:rgba(255,255,255,.35)}

@@ -425,8 +425,8 @@ function mySummaryHTML(s, me) {
 }
 function peekHTML(s, i) {
   const p = s.players[i];
-  return `<div class="modal" id="peekbg"><div class="gcard" style="width:min(460px,100%);max-height:86vh;display:flex;flex-direction:column"><div class="head" style="background:${p.color}">${esc(p.name)} 的財務報表</div>
-    <div class="inner" style="overflow:auto">${reportHTML(s, i, true)}</div><div class="inner" style="padding-top:0"><button id="peekclose" style="width:100%">關閉</button></div></div></div>`;
+  return `<div class="modal" id="peekbg"><div class="gcard" style="width:min(460px,100%);max-height:80vh;display:flex;flex-direction:column"><div class="head" style="background:${p.color}"><span>${esc(p.name)} 的財務報表</span><button class="xbtn" id="peekclose" aria-label="關閉">✕</button></div>
+    <div class="inner" style="overflow:auto">${reportHTML(s, i, true)}</div></div></div>`;
 }
 
 function renderGame(dimmed = false) {
@@ -524,7 +524,7 @@ function reportHTML(s, me, readOnly = false) {
     </div>
     <div class="small" style="margin-top:6px">被動月收入 ${fmt(b.passive)} ／ 目標 ${fmt(s.settings.passiveGoal)}（每月總支出 ${fmt(b.expenseTotal)}）</div>
     <div class="bar" style="height:12px"><i style="width:${pct}%"></i></div>
-    ${G.tips ? `<div class="hint">${b.passive > b.expenseTotal ? '被動收入已經超過每月支出，你已經擺脫老鼠賽跑！' : `被動收入還差 ${fmt(b.expenseTotal - b.passive)} 就能超過每月支出、擺脫老鼠賽跑。`}被動收入來自地產租金、投資成功的生意與房產、股利；經過起點時會一次領 12 個月。</div>` : ''}
+    ${!p.prof ? '<div class="hint">還沒抽職業，抽完就會看到薪水、支出和起始資金。</div>' : G.tips ? `<div class="hint">${b.passive > b.expenseTotal ? '被動收入已經超過每月支出，你已經擺脫老鼠賽跑！' : `被動收入還差 ${fmt(b.expenseTotal - b.passive)} 就能超過每月支出、擺脫老鼠賽跑。`}被動收入來自地產租金、投資成功的生意與房產、股利；經過起點時會一次領 12 個月。</div>` : ''}
     <table class="ledger"><caption>損益表（每月）</caption>
       ${b.income.map(x => row(esc(x.name), fmt(x.v))).join('')}
       ${row('收入合計', fmt(p.salary + b.passive), 'total')}
@@ -603,7 +603,7 @@ function cityHTML(s, me) {
 function cityPopupHTML(s, i) {
   const t = BOARD[i]; const c = s.cities[i]; const me = s.cur;
   const mine = c && c.owner === me && canOptional();
-  return `<div class="modal" id="popbg"><div class="gcard"><div class="head" style="background:${tileColor(t)}">${t.name}・${tileGroup(t)}</div><div class="inner">
+  return `<div class="modal" id="popbg"><div class="gcard"><div class="head" style="background:${tileColor(t)}"><span>${t.name}・${tileGroup(t)}</span><button class="xbtn" id="popclose2" aria-label="關閉">✕</button></div><div class="inner">
     <table class="ledger">${row('房價', fmt(t.price))}${row('擁有者', c ? esc(s.players[c.owner].name) : '還沒人買')}${row('建築', c ? (c.level >= MAX_LEVEL ? '旅館' : c.level + ' 棟房子') : '—')}${row('過路費', t.type === 'utility' ? '點數 × ' + fmt(cityToll(s, i, 1)) : fmt(cityToll(s, i)))}${row('每月租金', fmt(cityRent(s, i)))}${t.type === 'city' ? row('蓋一棟房子', fmt(buildCost(i))) : ''}</table>
     <div class="acts">${mine && t.type === 'city' && ownsRegion(s, me, t.region) && c.level < MAX_LEVEL ? `<button class="green" data-build="${i}">蓋${c.level === MAX_LEVEL - 1 ? '旅館' : '房子'}</button>` : ''}<button id="popclose">關閉</button></div>
   </div></div></div>`;
@@ -778,7 +778,7 @@ function winnerHTML(s) {
 }
 
 function menuHTML() {
-  return `<div class="modal" id="menubg"><div class="gcard"><div class="head" style="background:var(--ink)">選單</div><div class="inner stack">
+  return `<div class="modal" id="menubg"><div class="gcard"><div class="head" style="background:var(--ink)"><span>選單</span><button class="xbtn" id="mclose2" aria-label="關閉">✕</button></div><div class="inner stack">
     <button id="mlow">${scene.lowPower ? '✅' : '⬜'} 省電模式（關閉陰影、降低畫質）</button>
     <button id="mtips">${G.tips ? '✅' : '⬜'} 教學提示</button>
     <button id="mmusic">${audioPrefs().music ? '✅' : '⬜'} 背景音樂</button>
@@ -819,6 +819,7 @@ function bindGame(s, me) {
   q('[data-tab2]').forEach(b => b.onclick = () => { G.sheet = 'report'; renderGame(); });
   q('[data-chip]').forEach(b => b.onclick = () => { const i = +b.dataset.chip; if (i === viewIdx()) return; G.peek = i; renderGame(); });
   on('peekclose', () => { G.peek = null; renderGame(); });
+  const pk = document.getElementById('peekbg'); if (pk) pk.onclick = e => { if (e.target === pk) { G.peek = null; renderGame(); } };
   const mb = document.getElementById('mybody'); if (mb) { mb.scrollTop = G.myScroll || 0; mb.onscroll = () => { G.myScroll = mb.scrollTop; }; }
   on('close', () => { G.sheet = null; G.view = null; renderGame(); });
   const who = document.getElementById('who'); if (who) who.onchange = () => { G.view = +who.value; renderGame(); };
@@ -836,9 +837,11 @@ function bindGame(s, me) {
   q('[data-sellcity2]').forEach(b => b.onclick = () => submit({ type: 'sellCity', tile: +b.dataset.sellcity2 }));
   on('bk', () => confirmBox('確定要宣告破產嗎？你會退出這場遊戲。', () => submit({ type: 'bankrupt' })));
   on('popclose', () => { G.popup = null; renderGame(); });
+  on('popclose2', () => { G.popup = null; renderGame(); });
   const pb = document.getElementById('popbg'); if (pb) pb.onclick = e => { if (e.target === pb) { G.popup = null; renderGame(); } };
   on('menu', () => { G.menu = true; renderGame(); });
   on('mclose', () => { G.menu = false; renderGame(); });
+  on('mclose2', () => { G.menu = false; renderGame(); });
   on('mlow', () => { scene.setLowPower(!scene.lowPower); store.set('lowPower', scene.lowPower); renderGame(); });
   on('mmusic', () => { setMusic(!audioPrefs().music); renderGame(); });
   on('msfx', () => { setSfx(!audioPrefs().sfx); renderGame(); });
