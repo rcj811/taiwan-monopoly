@@ -110,6 +110,7 @@ async function sha(text) {
 export const roomKey = (code, pw) => sha(`taiwan-monopoly:${code}:${pw}`);
 
 export class Room {
+  static version = '';
   constructor(t, code, key, name) {
     this.t = t; this.code = code; this.key = key; this.name = name;
     this.base = `rooms/${code}/${key}`;
@@ -133,7 +134,7 @@ export class Room {
     const room = new Room(t, code, key, name);
     seats = seats.map((s, i) => (i === 0 ? { type: 'human', uid: t.uid, name } : s));
     await t.set(room.base, {
-      meta: { hostUid: t.uid, hostName: name, settings, status: 'lobby', createdAt: Date.now() },
+      meta: { hostUid: t.uid, hostName: name, settings, status: 'lobby', createdAt: Date.now(), ver: Room.version },
       seats,
     });
     await room.enter();
@@ -155,7 +156,7 @@ export class Room {
 
   async enter() {
     const t = this.t; const me = `${this.base}/members/${t.uid}`;
-    await t.set(me, { name: this.name, online: true, t: Date.now() });
+    await t.set(me, { name: this.name, online: true, t: Date.now(), ver: Room.version });
     // 每次重新連上都要重新登記「斷線時標記離線」，並把自己標回上線
     t.onConnected(c => {
       this.connected = c; this.emit('conn');
@@ -163,7 +164,11 @@ export class Room {
     });
     t.onDisconnectSet(me + '/online', false);
     this.unsubs.push(
-      t.on(this.base + '/meta', v => { this.meta = v; this.emit('meta'); }),
+      t.on(this.base + '/meta', v => {
+        this.meta = v; this.emit('meta');
+        // 房主更新後重新進房，順便更新房間記錄的版本
+        if (v && v.hostUid === t.uid && v.ver !== Room.version) t.update(this.base + '/meta', { ver: Room.version });
+      }),
       t.on(this.base + '/seats', v => { this.seats = toArr(v); this.emit('seats'); }),
       t.on(this.base + '/members', v => { this.members = v || {}; this.emit('members'); if (this.isHost) this.autoSeat(); }),
       t.on(this.base + '/state', v => { if (v && v.json) { this.state = JSON.parse(v.json); this.emit('state'); } }),

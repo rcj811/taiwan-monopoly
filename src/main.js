@@ -35,6 +35,34 @@ function cardIcon(kind, card) {
 const $ui = document.getElementById('ui');
 export const VERSION = typeof __VERSION__ !== 'undefined' ? __VERSION__ : '開發版';
 { const v = document.createElement('div'); v.className = 'version'; v.textContent = '版本 ' + VERSION; document.body.appendChild(v); }
+const verNum = v => { const m = /v1\.(\d+)/.exec(v || ''); return m ? +m[1] : 0; };
+// ===== 新版本提醒：定時檢查網站上的版本號 =====
+let latestVersion = null;
+async function checkUpdate() {
+  if (VERSION === '開發版') return;
+  try {
+    const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = (await r.text()).trim();
+    if (v && v !== VERSION && verNum(v) > verNum(VERSION)) { latestVersion = v; showUpdateBar(); }
+  } catch { /* 離線時略過 */ }
+}
+function showUpdateBar() {
+  if (document.getElementById('updbar')) return;
+  const el = document.createElement('div'); el.id = 'updbar'; el.className = 'updbar';
+  const playing = G.mode === 'online-game' && G.shown && G.shown.phase !== 'over';
+  el.innerHTML = `<span>🆕 有新版本 ${esc(latestVersion)}${playing ? '（建議這局結束後再更新）' : ''}</span><button id="updgo">立即更新</button><button class="ghost" id="updlater">稍後</button>`;
+  document.body.appendChild(el);
+  el.querySelector('#updgo').onclick = () => doUpdate();
+  el.querySelector('#updlater').onclick = () => { el.remove(); setTimeout(showUpdateBar, 10 * 60000); };
+}
+function doUpdate(rejoin) {
+  try { if (rejoin) sessionStorage.setItem('tm_rejoin', JSON.stringify(rejoin)); } catch { /* 無法存取 */ }
+  location.reload();
+}
+setInterval(checkUpdate, 3 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+setTimeout(checkUpdate, 5000);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
   get(k, d) { try { const v = localStorage.getItem('tm_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -62,6 +90,9 @@ function boot() {
   document.getElementById('loading').remove();
   // 首頁背景：放一個示範盤面
   scene.sync(createGame({}, [{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }], 1, 0));
+  Room.version = VERSION;
+  let rejoin = null; try { rejoin = JSON.parse(sessionStorage.getItem('tm_rejoin') || 'null'); sessionStorage.removeItem('tm_rejoin'); } catch { /* 無法存取 */ }
+  if (rejoin) { showHome(); doJoin(rejoin.code, rejoin.password, store.get('name', '玩家')); return; }
   if (params.get('room')) showJoin(params.get('room')); else showHome();
 }
 
@@ -243,6 +274,9 @@ function renderLobby() {
   const meSeat = r.seats.findIndex(s => s.uid === r.uid);
   const humans = r.seats.filter(s => s.type === 'human');
   const allReady = humans.every(s => s.uid === r.meta.hostUid || (r.members[s.uid] && r.members[s.uid].ready));
+  const hostVer = (r.members[r.meta.hostUid] && r.members[r.meta.hostUid].ver) || r.meta.ver || '';
+  const badVer = humans.filter(s => r.members[s.uid] && r.members[s.uid].ver !== hostVer);
+  const myVer = VERSION; const iAmOld = !host && myVer !== hostVer && verNum(myVer) < verNum(hostVer); const hostOld = myVer !== hostVer && verNum(hostVer) < verNum(myVer);
   const url = location.origin + location.pathname;
   $ui.innerHTML = `<div class="screen"><div class="card">
     <div class="small" style="text-align:center">房號</div>
@@ -252,16 +286,21 @@ function renderLobby() {
     <label>座位（${r.seats.length} 人）</label>
     ${r.seats.map((s, i) => {
       const m = s.uid && r.members[s.uid];
-      const label = s.type === 'human' ? `${esc(s.name)}${s.uid === r.meta.hostUid ? '（房主）' : ''}${s.uid === r.uid ? '（你）' : ''}<span class="online ${m && m.online ? '' : 'offline'}"></span>${m && m.ready && s.uid !== r.meta.hostUid ? ' ✅' : ''}` : s.type === 'open' ? '<span class="small">等待朋友加入…</span>' : `電腦・${LEVEL_NAME[s.level]}`;
+      const vbad = m && m.ver !== hostVer;
+      const label = s.type === 'human' ? `${esc(s.name)}${s.uid === r.meta.hostUid ? '（房主）' : ''}${s.uid === r.uid ? '（你）' : ''}<span class="online ${m && m.online ? '' : 'offline'}"></span>${m && m.ready && s.uid !== r.meta.hostUid ? ' ✅' : ''}<div class="small ${vbad ? 'neg' : ''}">版本 ${esc(m && m.ver ? m.ver.split('・')[0] : '?')}${vbad ? '（和房主不同，需要更新）' : ''}</div>` : s.type === 'open' ? '<span class="small">等待朋友加入…</span>' : `電腦・${LEVEL_NAME[s.level]}`;
       const ctl = host && i > 0 ? `<select data-seat="${i}"><option value="open">開放</option><option value="easy">電腦簡單</option><option value="normal">電腦普通</option><option value="hard">電腦困難</option>${s.type === 'human' ? '<option value="keep" selected>保留</option>' : ''}</select>` : '';
       return `<div class="lobbyseat"><span class="dot" style="background:${PLAYER_COLORS[i]}"></span><div>${label}</div>${ctl}</div>`;
     }).join('')}
     ${host ? `<div class="row" style="margin-top:8px"><button class="mini" id="addseat" ${r.seats.length >= 6 ? 'disabled' : ''}>＋ 座位</button><button class="mini" id="delseat" ${r.seats.length <= 2 ? 'disabled' : ''}>－ 座位</button></div>` : ''}
     ${winSettingsHTML(cfg, !host)}
+    ${iAmOld ? `<div class="hint">你的版本比房主舊，請先更新才能一起玩。<div class="row" style="margin-top:6px"><button class="primary" id="verupd">更新並回到房間</button></div></div>` : ''}
+    ${hostOld ? `<div class="hint">房主的版本比你舊，請房主重新整理網頁更新（你不用動）。</div>` : ''}
+    ${host && badVer.length ? `<div class="hint">${badVer.map(s => esc(s.name)).join('、')} 的版本和你不同，請他們按「更新並回到房間」，大家版本一樣才能開始。</div>` : ''}
+    ${host && latestVersion ? `<div class="hint">有新版本 ${esc(latestVersion)}，建議先按右上角提醒更新，再邀請大家。</div>` : ''}
     <div class="err" id="err"></div>
     <div class="row">
       <button class="ghost" id="leave">離開</button>
-      ${host ? `<button class="primary" id="start" ${allReady ? '' : 'disabled'}>${allReady ? '開始遊戲' : '等大家按準備'}</button>`
+      ${host ? `<button class="primary" id="start" ${allReady && !badVer.length ? '' : 'disabled'}>${badVer.length ? '等大家更新版本' : allReady ? '開始遊戲' : '等大家按準備'}</button>`
     : meSeat >= 0 ? `<button class="${r.members[r.uid] && r.members[r.uid].ready ? '' : 'primary'}" id="ready">${r.members[r.uid] && r.members[r.uid].ready ? '取消準備' : '我準備好了'}</button>` : '<span class="small">座位已滿，你可以在這裡觀戰</span>'}
     </div>
     ${host && r.seats.some(s => s.type === 'open') ? '<div class="small">開始時，空的座位會由電腦（普通）代打。</div>' : ''}
@@ -279,6 +318,7 @@ function renderLobby() {
     try { await navigator.clipboard.writeText(text); toast('已複製，貼給朋友吧！'); } catch { toast('無法自動複製，請手動告訴朋友房號'); }
   });
   on('rnbtn', async () => { const v = document.getElementById('rn').value.trim(); if (v) { store.set('name', v); await r.rename(v); toast('暱稱已更新'); } });
+  on('verupd', () => doUpdate({ code: r.code, password: G.password || (store.get('lastRoom') || {}).password }));
   on('ready', () => r.setReady(!(r.members[r.uid] && r.members[r.uid].ready)));
   on('leave', () => { store.del('lastRoom'); showHome(); });
   on('start', async () => {
@@ -491,7 +531,8 @@ function renderGame(dimmed = false) {
     ${!dimmed && (s.phase === 'roll' || s.phase === 'action') && canAct() && cur.cash < 0 && !G.modalHidden ? debtHTML(s) : ''}
     ${G.popup != null ? cityPopupHTML(s, G.popup) : ''}
     ${s.phase === 'over' && !G.busy ? winnerHTML(s) : ''}
-    ${G.menu ? menuHTML() : ''}`;
+    ${G.menu ? menuHTML() : ''}
+    ${G.mode === 'online-game' && G.room && G.room.meta && G.room.meta.ver && G.room.meta.ver !== VERSION ? `<div class="verwarn">⚠️ 你的版本和房主不同，這局畫面可能有誤，結束後請更新</div>` : ''}`;
   bindGame(s, me);
   tickTimer();
 }

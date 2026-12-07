@@ -25,7 +25,8 @@
           "members": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              "name": { ".validate": "newData.isString() && newData.val().length <= 12" }
+              "name": { ".validate": "newData.isString() && newData.val().length <= 12" },
+              "ver": { ".validate": "newData.isString() && newData.val().length <= 60" }
             }
           },
           "actions": {
