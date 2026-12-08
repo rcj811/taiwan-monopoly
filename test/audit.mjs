@@ -141,6 +141,29 @@ const check = (cond, msg) => { if (!cond) bad('情境：' + msg); };
   if (s.players[a].pos === tile) check(close(ca - s.players[a].cash, toll) && close(s.players[b].cash - cb, toll), `過路費應雙方各 ${toll}`);
 }
 
+{ // 全體卡牌：均富、均貧、基建紅利、股災
+  const s = fresh(); const [a, b] = [0, 1];
+  s.players[a].cash = 1000000; s.players[b].cash = 300000; s.players[a].hand = ['equalRich', 'equalPoor', 'infra'];
+  s.phase = 'roll'; s.cur = a;
+  applyAction(s, a, { type: 'playCard', id: 'equalRich' }, 0);
+  check(s.players[a].cash === 1000000 && s.players[b].cash === 1000000, '均富卡：兩人都應為 100 萬');
+  s.players[b].cash = 200000; applyAction(s, a, { type: 'playCard', id: 'equalPoor' }, 0);
+  check(s.players[a].cash === 200000 && s.players[b].cash === 200000, '均貧卡：兩人都應為 20 萬');
+  applyAction(s, a, { type: 'playCard', id: 'infra' }, 0);
+  check(s.players[a].cash === 260000 && s.players[b].cash === 260000, '基建紅利：現金 +30% 應為 26 萬');
+  check(s.players[a].hand.length === 0, '用掉的卡要從手牌移除');
+  check(!!applyAction(s, a, { type: 'playCard', id: 'bull' }, 0), '沒有的卡不能用');
+  check(!!applyAction(s, b, { type: 'playCard', id: 'bull' }, 0), '沒輪到不能出牌');
+}
+{ // 一季模式：經過起點領 3 個月現金流
+  const s1 = fresh(); const s3 = fresh(); s3.settings.lapMonths = 3;
+  for (const x of [s1, s3]) { const p = x.players[x.cur]; p.cash = 1000000; p.pos = 38; x.phase = 'roll'; }
+  const c1 = s1.players[s1.cur].cash, c3 = s3.players[s3.cur].cash;
+  applyAction(s1, s1.cur, { type: 'roll', dice: [1, 1] }, 0); applyAction(s3, s3.cur, { type: 'roll', dice: [1, 1] }, 0);
+  const l1 = s1.log.find(l => /個月/.test(l.t)), l3 = s3.log.find(l => /一季/.test(l.t));
+  check(!!l3, '一季模式應寫「第 1～3 個月（一季）」');
+  check(s3.players[s3.cur].month === 3 && s1.players[s1.cur].month === 1, '一季模式月份要一次加 3');
+}
 console.log(`對戰 ${games} 局、檢查 ${steps.toLocaleString()} 個動作、過路費對帳 ${tollChecks} 次、沒下完 ${timeouts} 局`);
 if (fails) { console.log(`❌ 發現 ${fails} 個問題：`); failMsgs.forEach(m => console.log('  ' + m)); process.exit(1); }
 console.log('✅ 帳目全部正確：資產＝各項加總、淨資產＝資產−負債、現金流＝薪水＋被動收入−支出、借款利息有入帳、股票成本與損益正確、過路費收付相等');

@@ -1,7 +1,7 @@
 // 電腦玩家：依難度決定下一個動作（每次只回傳一個動作）
 import { BOARD, STOCKS, LOT, REGION_TILES, MAX_LEVEL, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, WAN, MORT_LOAN_RATE } from './data.js';
 import {
-  cashflow, loanCapacity, ownedCities, ownsRegion, buildCost, STOCK_BY_ID, cityRent, citySaleValue, paymentRoom, assetLoanRate, assetSaleValue,
+  cashflow, loanCapacity, ownedCities, ownsRegion, buildCost, STOCK_BY_ID, cityRent, citySaleValue, paymentRoom, assetLoanRate, assetSaleValue, stockValue, cityValue,
 } from './engine.js';
 
 // 簡單的可重現亂數（不影響遊戲亂數）
@@ -100,6 +100,24 @@ export function aiAction(s, pi) {
       if (asset) return { type: 'sellAsset', id: asset.id };
       if (cap > 0) return { type: 'loan', amount: cap };
       return { type: 'bankrupt' };
+    }
+    // 全體卡牌：擲骰前看看用了對自己有沒有利
+    if (s.phase === 'roll' && p.cash >= 0 && (p.hand || []).length && (s.turnActs || 0) < 6) {
+      const others = s.players.map((q, i) => i).filter(i => i !== pi && !s.players[i].out);
+      const avg = f => others.length ? others.reduce((t, i) => t + f(i), 0) / others.length : 0;
+      const cashOf = i => s.players[i].cash; const stockOf = i => stockValue(s, i);
+      const propOf = i => ownedCities(s, i).reduce((v, k) => v + cityValue(s, k), 0);
+      const good = {
+        equalRich: () => p.cash < Math.max(...others.map(cashOf)) * 0.8,
+        equalPoor: () => p.cash <= Math.min(...others.map(cashOf).filter(v => v >= 0), Infinity) * 1.1,
+        crash: () => stockOf(pi) < avg(stockOf) * 0.5,
+        bull: () => stockOf(pi) > avg(stockOf) && stockOf(pi) > 0,
+        disaster: () => propOf(pi) < avg(propOf) * 0.6,
+        infra: () => true, raise: () => true,
+        inflation: () => (p.otherExp || 0) <= Math.min(...others.map(i => s.players[i].otherExp || 0)),
+      };
+      const id = p.hand.find(g => good[g] && good[g]());
+      if (id) return { type: 'playCard', id };
     }
     if (s.phase === 'roll' && p.jail) {
       if (p.jailFree) return { type: 'useJailCard' };

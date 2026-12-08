@@ -143,7 +143,7 @@ h1,h2,h3{margin:0;line-height:1.1}
   .sheet{right:356px;top:calc(max(8px,env(safe-area-inset-top)) + 128px);bottom:150px}
   .players{padding-right:130px}
   .topright{top:max(8px,env(safe-area-inset-top))}
-  .tabs button[data-tab="report"],.tabs button[data-tab="log"]{display:none}   /* 電腦版左右兩邊已經有報表和紀錄 */
+  .tabs button[data-tab="report"],.tabs button[data-tab="log"],.tabs button[data-tab="cards"]{display:none}   /* 電腦版左右兩邊已經有報表和紀錄 */
   .lastlog{display:none}
 }
 @media(max-width:899px){
@@ -306,3 +306,16 @@ input.vol{-webkit-appearance:none;appearance:none;height:10px;border-radius:6px;
 input.vol::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid #c8372d;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}
 input.vol::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:3px solid #c8372d;cursor:pointer}
 input.vol::-moz-range-track{background:transparent}
+
+/* 全體卡牌 */
+.mycards .gc{align-items:flex-start}
+.mycards .gi{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:18px;flex:none;color:#fff}
+.mycards .gc .small{font-size:11.5px;line-height:1.3}
+.mycards .gc button{flex:none}
+.sheet .mycards{display:block;background:none;box-shadow:none;padding:0}
+.sheet .mycards .ml{max-height:none}
+.sheet .mycards .mr{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px dashed var(--line)}
+.fxgcard{position:absolute;left:50%;top:60%;transform:translate(-50%,-50%) rotate(-4deg);width:170px;height:230px;border-radius:18px;background:linear-gradient(160deg,#fff8e6,#f1dfb5);border:6px solid var(--c);box-shadow:0 20px 50px rgba(0,0,0,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;animation:gcard 2.6s ease both;z-index:5}
+.fxgcard .gi{font-size:76px}.fxgcard .gn{font-size:26px;font-weight:900;color:var(--c)}
+@keyframes gcard{0%{opacity:0;transform:translate(-50%,-150%) rotate(-30deg) scale(.6)}18%{opacity:1;transform:translate(-50%,-50%) rotate(4deg) scale(1.08)}28%{transform:translate(-50%,-50%) rotate(-4deg) scale(1)}85%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%) scale(.9)}}
+@media(min-width:900px){.mystk.mycards .ml{max-height:200px}}

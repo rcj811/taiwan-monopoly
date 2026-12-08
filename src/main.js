@@ -7,6 +7,7 @@ import {
 import { aiAction, dealHint } from './ai.js';
 import { assetSaleValue, citySaleValue, maxRaise, stockCost, passiveTarget, paymentRoom, creditLimit, monthlyIncome, debtPayments, taxDue } from './engine.js';
 import { SECTORS, FREQ } from './stocks.js';
+import { GLOBAL_BY_ID, HAND_MAX } from './data.js';
 import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, MAX_LEVEL, MORT_LOAN_RATE, BIZ_LOAN_RATE, RENT_YIELD, CREDIT_MULT, DSR_MAX } from './data.js';
 import * as MKT from './market.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
@@ -200,8 +201,10 @@ function on(id, fn) { const el = document.getElementById(id); if (el) el.onclick
 
 // ======================= 設定 =======================
 const TARGETS = [4000000, 5000000, 6000000, 8000000];
-const SETUP_DEFAULT = { count: 4, winMode: 'freedom', target: 5000000, minutes: 60, freeMult: 2 };
-const MULTS = [2, 3, 4, 5];
+const SETUP_DEFAULT = { count: 4, winMode: 'freedom', target: 5000000, minutes: 60, freeMult: 1, lapMonths: 3 };
+const MULTS = [1, 2, 3, 4, 5];
+// 模擬（4 個普通電腦）得到的大約回合數：[一圈一個月, 一圈一季]
+const MULT_EST2 = { 1: ['約 130', '約 85'], 2: ['常打到 200 回合上限', '約 160'], 3: ['常打到 200 回合上限', '常打到 200 回合上限'], 4: ['常打到 200 回合上限', '常打到 200 回合上限'], 5: ['常打到 200 回合上限', '常打到 200 回合上限'] };
 const MULT_EST = { 2: '約 90～200 回合', 3: '約 140 回合以上', 4: '很長，常打到 200 回合上限', 5: '非常長，常打到 200 回合上限' };
 function showSetup(kind) {
   const me = store.get('name', '玩家');
@@ -232,8 +235,8 @@ function showSetup(kind) {
     bindWinSettings(cfg, draw);
     on('back', showHome);
     on('go', async () => {
-      store.set('setup', { count: cfg.count, winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult });
-      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, liveMarket: true };
+      store.set('setup', { count: cfg.count, winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, lapMonths: cfg.lapMonths });
+      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, lapMonths: cfg.lapMonths || 1, liveMarket: true };
       const list = seats.slice(0, cfg.count);
       if (kind === 'local') {
         let ai = 0;
@@ -261,14 +264,17 @@ function winSettingsHTML(cfg, disabled = false) {
   const d = disabled ? 'disabled' : '';
   return `<label>勝利條件</label>
     <div class="seg" id="wm">${[['freedom', '財富自由'], ['netWorth', '目標資產'], ['time', '限時']].map(([k, l]) => `<button ${d} data-m="${k}" class="${cfg.winMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${cfg.winMode === 'freedom' ? `<label>每月被動收入要達到薪水的幾倍</label><div class="seg" id="mult">${MULTS.map(v => `<button ${d} data-x="${v}" class="${(cfg.freeMult || 2) === v ? 'on' : ''}">${v} 倍</button>`).join('')}</div>` : ''}
+    <label>時間速度</label><div class="seg" id="lap">${[[1, '一圈＝一個月'], [3, '一圈＝一季（3 個月）']].map(([v, l]) => `<button ${d} data-l="${v}" class="${(cfg.lapMonths || 1) === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="small">${(cfg.lapMonths || 1) === 3 ? '每經過起點領 3 個月的薪水、租金、股利，也付 3 個月的支出和利息：金額照真實，時間走得比較快。' : '每經過起點領 1 個月的現金流。'}</div>
+    ${cfg.winMode === 'freedom' ? `<label>每月被動收入要達到薪水的幾倍</label><div class="seg" id="mult">${MULTS.map(v => `<button ${d} data-x="${v}" class="${(cfg.freeMult || 1) === v ? 'on' : ''}">${v} 倍</button>`).join('')}</div>` : ''}
     ${cfg.winMode === 'netWorth' ? `<label>淨資產先達到</label><select id="target" ${d}>${TARGETS.map(v => `<option value="${v}" ${cfg.target === v ? 'selected' : ''}>${wan(v)}</option>`).join('')}</select>` : ''}
     ${cfg.winMode === 'time' ? `<label>遊戲時間（時間到時淨資產最高的人贏）</label><select id="minutes" ${d}>${[15, 30, 60, 90, 120, 180].map(v => `<option value="${v}" ${cfg.minutes === v ? 'selected' : ''}>${v >= 60 ? v / 60 + ' 小時' : v + ' 分鐘'}</option>`).join('')}</select>` : ''}
-    <div class="small">${cfg.winMode === 'freedom' ? `每月被動收入（地產租金、投資收入、股利）最先達到自己薪水 ${cfg.freeMult || 2} 倍的人獲勝。例如月薪 5 萬，被動收入要 ${(cfg.freeMult || 2) * 5} 萬。預估 ${MULT_EST[cfg.freeMult || 2]}（照真實報酬率，倍數越高越久）。` : cfg.winMode === 'netWorth' ? '淨資產 = 現金 + 地產 + 投資 + 股票 − 負債，不含自住房和車子。' : '時間到時會把這一輪玩完再結算，淨資產最高的人獲勝。'}其他人都破產時，剩下的人直接獲勝。</div>`;
+    <div class="small">${cfg.winMode === 'freedom' ? `每月被動收入（地產租金、投資收入、股利）最先達到自己薪水 ${cfg.freeMult || 1} 倍的人獲勝。例如月薪 5 萬，被動收入要 ${(cfg.freeMult || 1) * 5} 萬。預估 ${MULT_EST2[cfg.freeMult || 1][(cfg.lapMonths || 1) === 3 ? 1 : 0]} 回合（照真實報酬率，倍數越高越久）。` : cfg.winMode === 'netWorth' ? '淨資產 = 現金 + 地產 + 投資 + 股票 − 負債，不含自住房和車子。' : '時間到時會把這一輪玩完再結算，淨資產最高的人獲勝。'}其他人都破產時，剩下的人直接獲勝。</div>`;
 }
 function bindWinSettings(cfg, redraw) {
   document.querySelectorAll('#wm button').forEach(b => { b.onclick = () => { cfg.winMode = b.dataset.m; redraw(); }; });
   document.querySelectorAll('#mult button').forEach(b => { b.onclick = () => { cfg.freeMult = +b.dataset.x; redraw(); }; });
+  document.querySelectorAll('#lap button').forEach(b => { b.onclick = () => { cfg.lapMonths = +b.dataset.l; redraw(); }; });
   const t = document.getElementById('target'); if (t) t.onchange = () => { cfg.target = +t.value; };
   const m = document.getElementById('minutes'); if (m) m.onchange = () => { cfg.minutes = +m.value; };
 }
@@ -400,7 +406,7 @@ function renderLobby() {
   on('start', async () => {
     let ai = 0;
     const players = r.seats.map(s => s.type === 'human' ? { name: s.name, uid: s.uid } : { name: '電腦' + (++ai), ai: s.type === 'ai' ? s.level : 'normal' });
-    const st = createGame({ freeMult: 2, ...r.meta.settings, liveMarket: true }, players, Date.now() & 0x7fffffff, Date.now());   // 舊房間沒設定倍數就用 2 倍
+    const st = createGame({ freeMult: 1, lapMonths: 1, ...r.meta.settings, liveMarket: true }, players, Date.now() & 0x7fffffff, Date.now());   // 舊房間沒設定倍數就用 2 倍
     await r.writeState(st); await r.setStatus('playing');
   });
 }
@@ -525,12 +531,13 @@ async function present(s, instant) {
     if (s.fx.some(e => e.t === 'buy')) sfx.buy();
     if (s.fx.some(e => e.t === 'build')) sfx.build();
     if (s.fx.some(e => e.t === 'bankrupt')) sfx.bankrupt();
+    if (s.fx.some(e => e.t === 'global')) { sfx.card(); setTimeout(() => (s.fx.some(e => e.t === 'global' && ['crash', 'disaster', 'equalPoor', 'inflation'].includes(e.gid)) ? sfx.bad() : sfx.good()), 500); }
     if (s.fx.some(e => e.t === 'win')) sfx.win(); else if (s.fx.some(e => e.t === 'free')) sfx.good();
     const myDelta = s.fx.filter(e => e.t === 'cash').reduce((t, e) => t + e.d, 0);
     if (!s.fx.some(e => e.t === 'buy' || e.t === 'build')) { if (myDelta > 0) sfx.coin(); else if (myDelta < 0) sfx.pay(); }
     if (s.fx.some(e => e.t === 'toll' || e.t === 'tax')) sfx.pay();
     if (s.fx.some(e => e.t === 'jail')) sfx.bad();
-    const fxWait = playEffects(s, s.fx.filter(e => ['toll', 'tax', 'payday', 'buy', 'build', 'investWin', 'investLose', 'jail', 'bankrupt', 'free'].includes(e.t)));
+    const fxWait = playEffects(s, s.fx.filter(e => ['toll', 'tax', 'payday', 'buy', 'build', 'investWin', 'investLose', 'jail', 'bankrupt', 'free', 'global'].includes(e.t)));
     G.fxWait = fxWait;
     G.pendingMoods = moods(s, s.fx);
     if (G.shown && G.shown.cur !== s.cur && G.mySeats.has(s.cur) && !s.players[s.cur].ai) sfx.turn();
@@ -621,6 +628,14 @@ function holdings(s, me) {
   }).sort((a, b) => b.val - a.val);
 }
 const pnlHTML = (v, pct) => `<b class="${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '賺' : '賠'} ${fmt(Math.abs(v))}${pct != null ? `（${v >= 0 ? '+' : '−'}${Math.abs(pct).toFixed(1)}%）` : ''}</b>`;
+// 右上角的「我的卡牌」：全體卡牌，輪到自己（擲骰前或走完後）可以使用
+const canPlayCard = me => canAct() && G.shown.cur === me && (G.shown.phase === 'roll' || G.shown.phase === 'action') && G.shown.players[me].cash >= 0;
+function myCardsHTML(s, me) {
+  const hand = (latest(s).players[me].hand || []); if (!hand.length) return '';
+  const can = canPlayCard(me);
+  return `<div class="mystk mycards"><div class="mh">🃏 我的卡牌 <span class="small">${hand.length}／${HAND_MAX}</span>${can ? '' : '<span class="small mt">輪到你時可以使用</span>'}</div>
+    <div class="ml">${hand.map(id => { const g = GLOBAL_BY_ID[id]; return `<div class="mr gc" title="${esc(g.text)}"><span class="gi" style="background:${g.color}">${g.icon}</span><span class="mn">${g.name}</span><span class="small">${esc(g.text)}</span><button class="mini" data-play="${id}" ${can ? '' : 'disabled'}>使用</button></div>`; }).join('')}</div></div>`;
+}
 // 右上角的「我的股票」小框
 function myStocksHTML(s, me) {
   s = latest(s); const h = holdings(s, me);
@@ -684,12 +699,13 @@ function renderGame(dimmed = false) {
   const timeMode = s.settings.winMode === 'time' && s.phase !== 'over';
   const tabs = [['stock', '📈 股市'], ['bank', '🏦 銀行'], ['city', '🏠 城市'], ['report', '📒 完整報表'], ['log', '📜 紀錄']];
   if (G.mode === 'online-game') tabs.push(['chat', '💬 聊天']);
+  if ((latest(s).players[me].hand || []).length) tabs.push(['cards', `🃏 卡牌 ${latest(s).players[me].hand.length}`]);
 
   mountTicker(s);
   $ui.innerHTML = `
     <div class="players">${ranking(s).map((i, k) => chipHTML(s, s.players[i], i, k + 1)).join('')}</div>
     <div class="topright">${timeMode ? '<span class="timer num" id="timer"></span>' : ''}<button id="menu">⚙️ 選單</button></div>
-    <div class="rightcol">${myStocksHTML(s, me)}<aside class="mypanel"><header><span class="dot" style="background:${s.players[me].color}"></span><h3>${esc(s.players[me].name)} 的財務報表</h3></header><div class="body" id="mybody">${reportHTML(s, me)}</div></aside></div>
+    <div class="rightcol">${myCardsHTML(s, me)}${myStocksHTML(s, me)}<aside class="mypanel"><header><span class="dot" style="background:${s.players[me].color}"></span><h3>${esc(s.players[me].name)} 的財務報表</h3></header><div class="body" id="mybody">${reportHTML(s, me)}</div></aside></div>
     <aside class="logpanel"><header><h3>📜 遊戲紀錄</h3></header><div class="body">${s.log.slice().reverse().map(l => `<div><span class="dot" style="background:${l.p != null ? s.players[l.p].color : '#999'}"></span><span>${esc(l.t)}</span></div>`).join('')}</div></aside>
     ${mySummaryHTML(s, me)}
     ${G.sheet ? sheetHTML(s, me) : ''}
@@ -698,7 +714,7 @@ function renderGame(dimmed = false) {
       <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${G.sheet === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="turnbar"><div class="msg"><div>${msg}</div><div class="small lastlog">${last ? esc(last.t) : ''}</div></div><div class="acts">${acts}</div></div>
     </div>
-    <div class="feed">${s.log.slice(-5).map(l => `<div><span class="dot" style="background:${l.p != null ? s.players[l.p].color : '#999'}"></span>${esc(l.t)}</div>`).join('')}</div>
+    <div class="feed" ${G.sheet ? 'style="display:none"' : ''}>${s.log.slice(-5).map(l => `<div><span class="dot" style="background:${l.p != null ? s.players[l.p].color : '#999'}"></span>${esc(l.t)}</div>`).join('')}</div>
     ${!dimmed && s.phase === 'decide' && !G.modalHidden && !G.busy ? (canAct() ? decisionHTML(s) : watchHTML(s)) : ''}
     ${!dimmed && s.phase === 'card' && !G.modalHidden && !G.busy ? cardHTML(s) : ''}
     ${!dimmed && (s.phase === 'roll' || s.phase === 'action') && canAct() && cur.cash < 0 && !G.modalHidden ? debtHTML(s) : ''}
@@ -756,13 +772,14 @@ function goalInfo(s, i) {
   const v = passiveIncome(s, i); const g = passiveTarget(s, i);
   return { label: '被動月收入', v, goal: g, pct: g > 0 ? Math.min(100, Math.round(v / g * 100)) : 0, text: st.freeMult > 0 ? `被動收入 ${wan(v)}／目標 ${wan(g)}` : st.passiveGoal > 0 ? `被動月收入 ${wan(v)}／${wan(g)}` : `被動收入 ${wan(v)}／支出 ${wan(g)}` };
 }
+function lapText(s) { return (s.settings.lapMonths || 1) === 3 ? '走完一圈是一季（3 個月），經過起點會領 3 個月的現金流' : '走完一圈是一個月，經過起點會領這個月的現金流'; }
 function goalTitle(st) { return st.winMode === 'netWorth' ? `淨資產先到 ${wan(st.target)} 就贏！` : st.winMode === 'time' ? `限時 ${st.minutes} 分鐘，淨資產最高的人贏！` : (st.freeMult > 0 ? `被動收入達到薪水 ${st.freeMult} 倍就財富自由！` : st.passiveGoal > 0 ? `被動月收入先到 ${wan(st.passiveGoal)} 就贏！` : '被動收入超過每月支出就贏！'); }
 function chipHTML(s, p, i, rank) {
   const gi = goalInfo(s, i);
   const offline = G.mode === 'online-game' && p.uid && G.room && !G.room.isOnline(p.uid);
   return `<div class="chip ${i === s.cur ? 'cur' : ''} ${p.out ? 'out' : ''}" data-chip="${i}">
     <div class="rank">${p.out ? '出局' : `${MEDAL[rank] || ''}第 ${rank} 名`}</div>
-    <div class="nm"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${G.mySeats.has(i) && G.mode === 'online-game' ? '<span class="tag">你</span>' : ''}${p.ai ? `<span class="tag">電腦</span>` : ''}${offline ? '<span class="tag" style="background:#b23a2b">離線代打</span>' : ''}${p.free ? '<span class="tag" style="background:var(--green)" title="被動收入已超過每月支出">收支自由</span>' : ''}${p.skip ? '<span class="tag" style="background:#777">失業</span>' : ''}</div>
+    <div class="nm"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${G.mySeats.has(i) && G.mode === 'online-game' ? '<span class="tag">你</span>' : ''}${p.ai ? `<span class="tag">電腦</span>` : ''}${offline ? '<span class="tag" style="background:#b23a2b">離線代打</span>' : ''}${p.free ? '<span class="tag" style="background:var(--green)" title="被動收入已超過每月支出">收支自由</span>' : ''}${p.skip ? '<span class="tag" style="background:#777">失業</span>' : ''}${(p.hand || []).length ? `<span class="tag" style="background:#6b4fa0" title="手上的全體卡牌">🃏${p.hand.length}</span>` : ''}</div>
     <div class="job">${p.prof ? (PROF_ICON[p.prof] || '') + ' ' : ''}${esc(p.profName)}・淨資產 <span class="num">${wan(netWorth(s, i))}</span></div>
     <div class="cash num">${fmt(p.cash)}</div>
     <div class="bar" title="${gi.label}／目標"><i style="width:${gi.pct}%"></i></div>
@@ -771,7 +788,7 @@ function chipHTML(s, p, i, rank) {
 }
 
 function sheetHTML(s, me) {
-  const titles = { report: '財務報表', stock: '股市', bank: '銀行', city: '城市', log: '遊戲紀錄', chat: '聊天' };
+  const titles = { report: '財務報表', stock: '股市', bank: '銀行', city: '城市', log: '遊戲紀錄', chat: '聊天', cards: '我的卡牌' };
   const p = s.players[me];
   const who = '';
   let body = '';
@@ -779,6 +796,7 @@ function sheetHTML(s, me) {
   if (G.sheet === 'stock') body = stockHTML(s);
   if (G.sheet === 'bank') body = bankHTML(s, me, p);
   if (G.sheet === 'city') body = cityHTML(s, me);
+  if (G.sheet === 'cards') body = (myCardsHTML(s, me) || '<div class="small">手上沒有卡牌。在機會、命運有機會抽到全體卡牌。</div>') + '<div class="hint">全體卡牌的效果會作用在所有人身上，想清楚對誰有利再出牌！輪到你、擲骰前或走完後都可以使用。手牌最多 3 張，滿了再抽到會直接使用。</div>';
   if (G.sheet === 'log') body = `<div class="log">${s.log.slice().reverse().map(l => `<div><span class="small">第 ${l.r} 輪</span> ${esc(l.t)}</div>`).join('')}</div>`;
   if (G.sheet === 'chat') body = `<div class="log">${G.room.chat.slice().reverse().map(c => `<div><b>${esc(c.name)}</b>：${esc(c.text)}</div>`).join('') || '<div class="small">還沒有訊息</div>'}</div>`;
   return `<div class="sheet ${G.sheet === 'stock' ? 'wide' : ''}"><header><h3>${titles[G.sheet]}</h3>${who}<button id="close">關閉</button></header><div class="body">${body}</div>
@@ -798,7 +816,7 @@ function reportHTML(s, me, readOnly = false) {
     <div class="small" style="margin-top:6px">🎯 ${goalTitle(s.settings)}　目前${gi.text}</div>
     <div class="bar" style="height:12px"><i style="width:${gi.pct}%"></i></div>
     <div class="small">被動月收入 ${fmt(b.passive)}・每月總支出 ${fmt(b.expenseTotal)}</div>
-    ${!p.prof ? '<div class="hint">還沒抽職業，抽完就會看到薪水、支出和起始資金。</div>' : G.tips ? `<div class="hint">${s.settings.freeMult > 0 ? (b.passive >= passiveTarget(s, me) ? '你已經財富自由了！' : `被動收入還差 ${fmt(passiveTarget(s, me) - b.passive)} 就能達到薪水的 ${s.settings.freeMult} 倍、財富自由。${b.passive > b.expenseTotal ? '被動收入已經超過每月支出，不用工作也過得下去了。' : ''}`) : b.passive > b.expenseTotal ? '被動收入已經超過每月支出！' : `被動收入還差 ${fmt(b.expenseTotal - b.passive)} 就能超過每月支出。`}被動收入來自地產租金、投資成功的生意與房產、股票 ETF 股利。走完一圈就是一個月，經過起點會領這個月的現金流。</div>` : ''}
+    ${!p.prof ? '<div class="hint">還沒抽職業，抽完就會看到薪水、支出和起始資金。</div>' : G.tips ? `<div class="hint">${s.settings.freeMult > 0 ? (b.passive >= passiveTarget(s, me) ? '你已經財富自由了！' : `被動收入還差 ${fmt(passiveTarget(s, me) - b.passive)} 就能達到薪水的 ${s.settings.freeMult} 倍、財富自由。${b.passive > b.expenseTotal ? '被動收入已經超過每月支出，不用工作也過得下去了。' : ''}`) : b.passive > b.expenseTotal ? '被動收入已經超過每月支出！' : `被動收入還差 ${fmt(b.expenseTotal - b.passive)} 就能超過每月支出。`}被動收入來自地產租金、投資成功的生意與房產、股票 ETF 股利。${lapText(s)}</div>` : ''}
     <table class="ledger"><caption>損益表（每月）</caption>
       ${b.income.map(x => row(esc(x.name), fmt(x.v))).join('')}
       ${row('收入合計', fmt(p.salary + b.passive), 'total')}
@@ -1063,7 +1081,7 @@ function cardHTML(s) {
     return bigCard('role', PROF_ICON[pr.id] || '🎭', `${who}${esc(pr.name)}`, `<p class="small">${esc(pr.desc || '')}</p>
       <table class="ledger">${row('月薪', fmt(pr.salary))}${row('每月支出', fmt(-(pr.salary - cf)))}${row('每月現金流', fmt(cf), 'total')}${row('起始資金 + 存款', fmt(START_CASH + pr.savings))}
       ${row('自住房貸', pr.homeLoan ? fmt(-pr.homeLoan) : '租屋')}${row('車貸', fmt(-pr.carLoan))}${row('信用卡債', fmt(-pr.cardDebt))}</table>
-      ${G.tips ? `<div class="hint">走完一圈就是一個月，經過起點會領這個月的現金流 ${fmt(cf)}。目標：${goalTitle(s.settings)}</div>` : ''}`, foot);
+      ${G.tips ? `<div class="hint">${lapText(s)}（這個職業每月 ${fmt(cf)}）。目標：${goalTitle(s.settings)}</div>` : ''}`, foot);
   }
   if (pd.kind === 'investResult') {
     const c = pd.card; const r = pd.ok ? c.win : c.lose;
@@ -1071,6 +1089,8 @@ function cardHTML(s) {
       `<p>${esc(r.text)}</p>${pd.loan ? `<p class="small">這筆是貸款投資，貸款 ${fmt(pd.loan)}${pd.ok || r.cashflow ? '，每月要付 ' + fmt(pd.loan * (c.asset === 're' ? MORT_LOAN_RATE : BIZ_LOAN_RATE)) : '，生意沒了但貸款還要繼續還'}。</p>` : ''}<div class="hint">📘 ${esc(c.lesson)}</div>`, foot);
   }
   const card = pd.card;
+  if (card.kind === 'hold') { const g = GLOBAL_BY_ID[card.gid]; const full = (p.hand || []).length >= HAND_MAX;
+    return bigCard(pd.kind, g.icon, `${who}全體卡牌【${g.name}】`, `<p>${esc(g.text)}</p><div class="hint">${full ? `手牌已經有 ${HAND_MAX} 張，這張會直接使用！` : '這張卡會放進手牌，輪到你時（擲骰前或走完後）可以在右上角「我的卡牌」使用，效果作用在所有人身上。'}</div>`, foot); }
   const title = pd.kind === 'doodad' ? `${esc(card.name)}<div class="num" style="color:var(--red)">${fmt(-card.cost)}</div>` : esc(card.text);
   return bigCard(pd.kind, cardIcon(pd.kind, card), `${who}${title}`, '', foot);
 }
@@ -1162,6 +1182,7 @@ function bindGame(s, me) {
   const mb = document.getElementById('mybody'); if (mb) { mb.scrollTop = G.myScroll || 0; mb.onscroll = () => { G.myScroll = mb.scrollTop; }; }
   on('close', () => { G.sheet = null; G.view = null; renderGame(); });
   const who = document.getElementById('who'); if (who) who.onchange = () => { G.view = +who.value; renderGame(); };
+  q('[data-play]').forEach(b => b.onclick = e => { e.stopPropagation(); const g = GLOBAL_BY_ID[b.dataset.play]; confirmBox(`確定要使用「${g.icon} ${g.name}」嗎？\n${g.text}`, () => { if (G.sheet === 'cards') G.sheet = null; submit({ type: 'playCard', id: b.dataset.play }); }); });
   q('[data-mystk]').forEach(b => b.onclick = e => { e.stopPropagation(); G.sheet = 'stock'; G.stockSel = b.dataset.mystk; renderGame(); });
   q('[data-mine]').forEach(b => b.onclick = e => { e.stopPropagation(); G.sheet = 'stock'; G.stockFilter = 'mine'; renderGame(); });
   q('[data-buy]').forEach(b => b.onclick = () => submit({ type: 'buyStock', id: b.dataset.buy, lots: +b.dataset.lots }, viewIdx()));

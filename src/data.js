@@ -246,7 +246,7 @@ export const INVESTMENTS = [
     win: { cashflow: 0.5 * W, text: '每季配息，平均每月有 5,000 元股息入帳。' }, lose: { cashflow: 0.3 * W, text: '遇到股災股價下跌，配息也變少，每月只剩 3,000。' },
     lesson: 'ETF 分散風險、報酬穩定但不高，適合長期持有。' },
   { name: '朋友的新創公司', cost: 50 * W, risk: '極高', p: 0.15, asset: 'paper', text: '大學同學創業做 App，邀你當天使投資人。',
-    win: { payout: 400 * W, text: '公司被大企業收購！你的股份賣了 400 萬！' }, lose: { payout: 0, text: '燒完資金找不到下一輪投資，公司倒閉，血本無歸。' },
+    win: { payout: 200 * W, text: '公司被大企業收購！你的股份賣了 200 萬（4 倍）！' }, lose: { payout: 0, text: '燒完資金找不到下一輪投資，公司倒閉，血本無歸。' },
     lesson: '新創十家有九家會失敗，只能拿「賠光也不影響生活」的錢來投。' },
   { name: '虛擬貨幣', cost: 50 * W, risk: '極高', p: 0.3, asset: 'paper', text: '網紅推薦的新幣，聽說會漲十倍。',
     win: { payout: 130 * W, text: '剛好遇到幣圈大漲，賣掉拿回 130 萬！' }, lose: { payout: 0, text: '交易所捲款跑路，錢全部拿不回來。' },
@@ -288,3 +288,18 @@ export const INVESTMENTS = [
     win: { cashflow: 2.5 * W, text: '熟客很多，請店長顧店，每月淨賺 2.5 萬。' }, lose: { cashflow: 0.5 * W, text: '老店長離職，品質下降客人流失，每月只剩 5,000。' },
     lesson: '買下生意也要留住關鍵人才，系統比老闆更重要。' },
 ];
+
+// ---------- 全體卡牌：在機會、命運有機率抽到，放進手牌（最多 3 張），輪到自己時使用，效果作用在所有人身上 ----------
+export const GLOBAL_CARD_CHANCE = 0.15;   // 抽機會或命運時，有 15% 抽到全體卡牌
+export const HAND_MAX = 3;                 // 手牌上限，滿了再抽到會直接使用
+export const GLOBAL_CARDS = [
+  { id: 'equalRich', name: '均富卡', icon: '💰', color: '#d4a017', text: '每個人的現金都變成和現金第一名一樣多！' },
+  { id: 'equalPoor', name: '均貧卡', icon: '🪙', color: '#7a6a5a', text: '每個人的現金都變成和現金最後一名一樣多！（欠款中的人不受影響）' },
+  { id: 'crash', name: '股災卡', icon: '📉', color: '#2f8a57', text: '股市崩盤：每個人損失持股市值 30% 的現金（追繳保證金），現金不夠就賠到 0 為止。' },
+  { id: 'bull', name: '牛市卡', icon: '📈', color: '#c8372d', text: '大牛市：每個人拿到持股市值 30% 的現金紅利！' },
+  { id: 'disaster', name: '天災卡', icon: '🌪️', color: '#5a6f8a', text: '颱風地震：每個人付地產價值 5% 的修繕費，現金不夠就付到 0 為止。' },
+  { id: 'infra', name: '基建紅利卡', icon: '🏗️', color: '#e07b1e', text: '政府擴大基礎建設：每個人的現金增加 30%！' },
+  { id: 'raise', name: '全民加薪卡', icon: '💼', color: '#2b6cb0', text: '景氣大好：每個人的薪水增加 10%！' },
+  { id: 'inflation', name: '通膨卡', icon: '🛒', color: '#8a4fc9', text: '物價上漲：每個人每月的生活費增加 10%。' },
+];
+export const GLOBAL_BY_ID = Object.fromEntries(GLOBAL_CARDS.map(c => [c.id, c]));

@@ -1,3 +1,4 @@
+import { GLOBAL_BY_ID } from './data.js';
 // 情境小動畫：付過路費、投資成功／失敗、買地、蓋房、發薪、繳稅、入獄、破產、財務自由
 const fmtMoney = n => '$' + Math.abs(Math.round(n)).toLocaleString('en-US');
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -108,6 +109,13 @@ export function playEffects(s, events) {
         confetti(90);
         banner('🎆', `${nm(e.p)} 被動收入超過支出！`, '不用工作也過得下去了，離財富自由更近一步', '#e0a21e', 2600);
         wait = Math.max(wait, 1500); break;
+      case 'global': {   // 全體卡牌：所有人都看得到出了什麼牌、結果如何
+        const g = GLOBAL_BY_ID[e.gid] || {};
+        if (['equalRich', 'bull', 'infra', 'raise'].includes(e.gid)) confetti(60); else shake();
+        add(`<div class="fxgcard" style="--c:${g.color}"><div class="gi">${g.icon}</div><div class="gn">${g.name}</div></div>`, 2600);
+        banner('🃏', `${nm(e.p)} 使用了「${g.name}」`, `${g.text}（${e.sum}）`, g.color || '#6b4fa0', 3600);
+        wait = Math.max(wait, 2600); break;
+      }
       case 'role':
         confetti(30); break;
     }

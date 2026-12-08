@@ -2,6 +2,7 @@
 import {
   BOARD, REGIONS, REGION_TILES, PROFESSIONS, STOCKS, LOT, SMALL_DEALS, BIG_DEALS, DOODADS, MARKETS, FATES, CHANCES, INVESTMENTS,
   BUILD_COST_RATE, MAX_LEVEL, LOAN_RATE, LOAN_UNIT, STATION_TILES, UTILITY_TILES, STATION_TOLLS, UTILITY_MULT,
+  GLOBAL_CARDS, GLOBAL_BY_ID, GLOBAL_CARD_CHANCE, HAND_MAX,
   RENT_YIELD, REGION_RENT_BONUS, START_CASH, BAIL, PASSIVE_GOAL, MORTGAGE_RATE, UNMORTGAGE_RATE, JAIL, WAN, CITY_LOAN_DOWN,
   MORT_LOAN_RATE, BIZ_LOAN_RATE, CREDIT_MULT, DSR_MAX,
 } from './data.js';
@@ -201,7 +202,7 @@ export function createGame(settings, seats, seed = Date.now(), now = Date.now())
       name: seat.name, uid: seat.uid || null, ai: seat.ai || false, color: PLAYER_COLORS[idx],
       prof: null, profName: '尚未抽職業', salary: 0, tax: 0, homeLoanPay: 0, carPay: 0, cardPay: 0, otherExp: 0, childExp: 0,
       homeLoan: 0, carLoan: 0, cardDebt: 0, bankLoan: 0, children: 0, cash: 0, pos: 0, skip: 0, charity: 0,
-      assets: [], stocks: {}, cost: {}, out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0, jail: 0, jailFree: 0, month: 0,
+      assets: [], stocks: {}, cost: {}, hand: [], out: false, free: false, nextAsset: 1, homeValue: 0, carValue: 0, jail: 0, jailFree: 0, month: 0,
     });
   });
   if (seats.every(x => x.prof)) {
@@ -306,20 +307,40 @@ function bankrupt(s, pi) {
 
 // ---------- 發薪日、股價 ----------
 // 經過起點 = 過了一個月：領這個月的現金流（股利另外依配息頻率發放）
+// 經過起點：領這段期間的現金流。一圈＝一個月（lapMonths 1）或一季（3 個月）
 function payday(s, pi) {
-  const p = s.players[pi]; p.month = (p.month || 0) + 1;
+  const p = s.players[pi]; const n = s.settings.lapMonths || 1; const from = (p.month || 0) + 1; p.month = (p.month || 0) + n;
+  const when = n > 1 ? `第 ${from}～${p.month} 個月（一季）` : `第 ${p.month} 個月`;
   const stockDiv = incomeBreakdown(s, pi).filter(x => x.name.startsWith('股票')).reduce((t, x) => t + x.v, 0);
-  const cf = cashflow(s, pi) - stockDiv;   // 股利改成依實際配息月份發放
-  if (cf >= 0) { p.cash += cf; fx(s, { t: 'cash', p: pi, d: cf }); fx(s, { t: 'payday', p: pi, amount: cf }); log(s, `💰 ${p.name}：第 ${p.month} 個月，領到這個月的現金流 ${fmt(cf)}`, pi); }
-  else { log(s, `⚠️ ${p.name}：第 ${p.month} 個月，現金流是負的 ${fmt(cf)}`, pi); forcePay(s, pi, -cf); }
-  // 配息
+  const cf = (cashflow(s, pi) - stockDiv) * n;   // 股利改成依實際配息月份發放
+  if (cf >= 0) { p.cash += cf; fx(s, { t: 'cash', p: pi, d: cf }); fx(s, { t: 'payday', p: pi, amount: cf }); log(s, `💰 ${p.name}：${when}，領到${n > 1 ? '這一季' : '這個月'}的現金流 ${fmt(cf)}`, pi); }
+  else { log(s, `⚠️ ${p.name}：${when}，現金流是負的 ${fmt(cf)}`, pi); forcePay(s, pi, -cf); }
+  // 配息：這段期間的每個月都檢查一次
   let div = 0; const names = [];
-  for (const st of STOCKS) {
+  for (let m = from; m <= p.month; m++) for (const st of STOCKS) {
     const sh = p.stocks[st.id] || 0; if (!sh || !st.yld) continue;
-    const every = FREQ[st.freq].every; if (p.month % every) continue;
-    const v = Math.round(sh * s.stocks[st.id] * st.yld / 100 * every / 12); div += v; names.push(st.name);
+    const every = FREQ[st.freq].every; if (m % every) continue;
+    const v = Math.round(sh * s.stocks[st.id] * st.yld / 100 * every / 12); div += v; if (!names.includes(st.name)) names.push(st.name);
   }
   if (div) { p.cash += div; fx(s, { t: 'cash', p: pi, d: div }); fx(s, { t: 'dividend', p: pi, amount: div }); log(s, `🪙 ${p.name}：領到股利 ${fmt(div)}（${names.slice(0, 3).join('、')}${names.length > 3 ? ' 等' : ''}）`, pi); }
+}
+// ---------- 全體卡牌的效果（作用在所有還沒出局的人） ----------
+export function playGlobal(s, pi, gid) {
+  const g = GLOBAL_BY_ID[gid]; const p = s.players[pi]; if (!g) return;
+  const act = s.players.map((q, i) => i).filter(i => !s.players[i].out);
+  const pay = (i, amt) => { const q = s.players[i]; const v = Math.min(Math.max(0, Math.round(amt)), Math.max(0, q.cash)); q.cash -= v; if (v) fx(s, { t: 'cash', p: i, d: -v }); return v; };
+  const get = (i, amt) => { const v = Math.max(0, Math.round(amt)); s.players[i].cash += v; if (v) fx(s, { t: 'cash', p: i, d: v }); return v; };
+  let sum = '';
+  if (gid === 'equalRich') { const mx = Math.max(...act.map(i => s.players[i].cash)); act.forEach(i => get(i, mx - s.players[i].cash)); sum = `每個人的現金都變成 ${fmt(mx)}`; }
+  if (gid === 'equalPoor') { const ok = act.filter(i => s.players[i].cash >= 0); const mn = Math.min(...ok.map(i => s.players[i].cash)); ok.forEach(i => pay(i, s.players[i].cash - mn)); sum = `每個人的現金都變成 ${fmt(mn)}`; }
+  if (gid === 'crash') { const t = act.reduce((x, i) => x + pay(i, stockValue(s, i) * 0.3), 0); sum = `大家合計賠掉 ${fmt(t)}`; }
+  if (gid === 'bull') { const t = act.reduce((x, i) => x + get(i, stockValue(s, i) * 0.3), 0); sum = `大家合計拿到 ${fmt(t)}`; }
+  if (gid === 'disaster') { const t = act.reduce((x, i) => x + pay(i, ownedCities(s, i).reduce((v, k) => v + cityValue(s, k), 0) * 0.05), 0); sum = `大家合計付了 ${fmt(t)} 修繕費`; }
+  if (gid === 'infra') { const t = act.reduce((x, i) => x + get(i, Math.max(0, s.players[i].cash) * 0.3), 0); sum = `大家合計多了 ${fmt(t)}`; }
+  if (gid === 'raise') { act.forEach(i => { const q = s.players[i]; q.salary = Math.round(q.salary * 1.1 / 100) * 100; }); sum = '每個人的薪水都增加 10%'; }
+  if (gid === 'inflation') { act.forEach(i => { const q = s.players[i]; q.otherExp = Math.round((q.otherExp || 0) * 1.1 / 100) * 100; }); sum = '每個人的生活費都增加 10%'; }
+  log(s, `🃏 ${p.name}：使用「${g.icon} ${g.name}」——${g.text}（${sum}）`, pi);
+  fx(s, { t: 'global', p: pi, gid, sum });
 }
 // ---------- 股市：每月行情 + 隨機事件 ----------
 const between = (s, [a, b]) => a + rand(s) * (b - a);
@@ -457,6 +478,7 @@ function land(s, pi, dice = 7, tollMult = 1) {
     case 'chance': case 'fate': {
       const deck = t.type === 'chance' ? CHANCE_DECK : FATES;
       let card = { ...draw(s, t.type, deck) };
+      if (rand(s) < GLOBAL_CARD_CHANCE) { const g = GLOBAL_CARDS[Math.floor(rand(s) * GLOBAL_CARDS.length)]; card = { kind: 'hold', gid: g.id, text: `抽到全體卡牌【${g.icon} ${g.name}】：${g.text}` }; }
       // 即時股市是大家共用的，一局遊戲的卡片不能改變股價：抽到股價卡就換一張
       for (let k = 0; k < 8 && s.settings.liveMarket && card.kind === 'stockMove'; k++) card = { ...draw(s, t.type, deck) };
       log(s, card.kind === 'invest' ? `💡 ${p.name}：抽到投資機會「${card.name}」，要投入 ${fmt(card.cost)}` : `${t.type === 'chance' ? '❓' : '🎴'} ${p.name}：抽到${t.name}「${card.text}」`, pi);
@@ -484,6 +506,12 @@ function applyCard(s, pi, card) {
   switch (card.kind) {
     case 'invest': s.phase = 'decide'; s.pending = { kind: 'invest', card }; return;
     case 'jailFree': p.jailFree++; return;
+    case 'hold': {   // 全體卡牌：放進手牌；手牌滿了就直接使用
+      p.hand = p.hand || [];
+      if (p.hand.length < HAND_MAX) { p.hand.push(card.gid); log(s, `🃏 ${p.name}：把「${GLOBAL_BY_ID[card.gid].name}」放進手牌（共 ${p.hand.length} 張）`, pi); }
+      else { log(s, `🃏 ${p.name}：手牌已滿 ${HAND_MAX} 張，「${GLOBAL_BY_ID[card.gid].name}」直接使用`, pi); playGlobal(s, pi, card.gid); }
+      return;
+    }
     case 'goJail': goToJail(s, pi); return;
     case 'back': {
       const from = p.pos; p.pos = (p.pos - card.steps + BOARD.length) % BOARD.length;
@@ -610,6 +638,11 @@ function doAction(s, pi, p, a, now) {
     return optional(s, pi, p, a);
   }
   switch (a.type) {
+    case 'playCard': {   // 使用手牌：輪到自己、擲骰前或走完後都可以
+      if (s.phase !== 'roll' && s.phase !== 'action') return '現在不能使用卡牌';
+      const hand = p.hand || []; const k = hand.indexOf(a.id); if (k < 0) return '你沒有這張卡';
+      hand.splice(k, 1); playGlobal(s, pi, a.id); return null;
+    }
     case 'drawRole': {
       if (s.phase !== 'role') return '現在不是抽職業的時候';
       const pr = draw(s, 'role', PROFESSIONS);
