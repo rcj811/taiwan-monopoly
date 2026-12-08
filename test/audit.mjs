@@ -54,7 +54,7 @@ let steps = 0, games = 0, timeouts = 0, tollChecks = 0;
 for (const mode of ['freedom', 'netWorth', 'time', 'live']) {
   for (let g = 0; g < N / 4; g++) {
     const live = mode === 'live';
-    const s = createGame({ winMode: live ? 'freedom' : mode, target: 5000000, minutes: 60, liveMarket: live }, ['hard', 'normal', 'easy', 'normal'].map((l, k) => ({ name: 'P' + k, ai: l })), g * 104729 + 17, 0);
+    const s = createGame({ winMode: live ? 'freedom' : mode, target: 5000000, minutes: 60, freeMult: 2, liveMarket: live }, ['hard', 'normal', 'easy', 'normal'].map((l, k) => ({ name: 'P' + k, ai: l })), g * 104729 + 17, 0);
     let n = 0; const T0 = 0;
     while (s.phase !== 'over' && n < 15000) {
       const a = aiAction(s, s.cur);

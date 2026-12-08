@@ -2,7 +2,7 @@
 import { Scene3D } from './scene.js';
 import {
   createGame, applyAction, fmt, wan, balanceSheet, loanCapacity, cashflow, passiveIncome, totalExpenses,
-  netWorth, cityToll, cityRent, buildCost, ownsRegion, STOCK_BY_ID, PLAYER_COLORS,
+  netWorth, cityToll, cityRent, buildCost, ownsRegion, STOCK_BY_ID, PLAYER_COLORS, ANYTIME,
 } from './engine.js';
 import { aiAction, dealHint } from './ai.js';
 import { assetSaleValue, citySaleValue, maxRaise, stockCost, passiveTarget, paymentRoom, creditLimit, monthlyIncome, debtPayments, taxDue } from './engine.js';
@@ -174,7 +174,7 @@ function showHome() {
     <div class="row"><button class="ghost" id="haudio">🎵 音樂與音效</button><button class="ghost" id="fb">💬 留言評分・建議</button></div>
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
-    <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。被動收入最先超過自己每月支出（擺脫老鼠賽跑）的人獲勝！</div>
+    <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。每月被動收入最先達到自己薪水好幾倍（財富自由）的人獲勝！</div>
   </div></div>`;
   const nm = () => { const v = document.getElementById('nm').value.trim(); if (!v) { document.getElementById('err').textContent = '請先輸入暱稱'; return null; } store.set('name', v); return v; };
   on('local', () => { if (nm()) showSetup('local'); });
@@ -200,7 +200,9 @@ function on(id, fn) { const el = document.getElementById(id); if (el) el.onclick
 
 // ======================= 設定 =======================
 const TARGETS = [4000000, 5000000, 6000000, 8000000];
-const SETUP_DEFAULT = { count: 4, winMode: 'freedom', target: 5000000, minutes: 60 };
+const SETUP_DEFAULT = { count: 4, winMode: 'freedom', target: 5000000, minutes: 60, freeMult: 2 };
+const MULTS = [2, 3, 4, 5];
+const MULT_EST = { 2: '約 90～200 回合', 3: '約 140 回合以上', 4: '很長，常打到 200 回合上限', 5: '非常長，常打到 200 回合上限' };
 function showSetup(kind) {
   const me = store.get('name', '玩家');
   const cfg = { ...SETUP_DEFAULT, ...store.get('setup', {}) };
@@ -230,8 +232,8 @@ function showSetup(kind) {
     bindWinSettings(cfg, draw);
     on('back', showHome);
     on('go', async () => {
-      store.set('setup', { count: cfg.count, winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes });
-      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, liveMarket: true };
+      store.set('setup', { count: cfg.count, winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult });
+      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, liveMarket: true };
       const list = seats.slice(0, cfg.count);
       if (kind === 'local') {
         let ai = 0;
@@ -258,13 +260,15 @@ function showSetup(kind) {
 function winSettingsHTML(cfg, disabled = false) {
   const d = disabled ? 'disabled' : '';
   return `<label>勝利條件</label>
-    <div class="seg" id="wm">${[['freedom', '擺脫老鼠賽跑'], ['netWorth', '目標資產'], ['time', '限時']].map(([k, l]) => `<button ${d} data-m="${k}" class="${cfg.winMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg" id="wm">${[['freedom', '財富自由'], ['netWorth', '目標資產'], ['time', '限時']].map(([k, l]) => `<button ${d} data-m="${k}" class="${cfg.winMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${cfg.winMode === 'freedom' ? `<label>每月被動收入要達到薪水的幾倍</label><div class="seg" id="mult">${MULTS.map(v => `<button ${d} data-x="${v}" class="${(cfg.freeMult || 2) === v ? 'on' : ''}">${v} 倍</button>`).join('')}</div>` : ''}
     ${cfg.winMode === 'netWorth' ? `<label>淨資產先達到</label><select id="target" ${d}>${TARGETS.map(v => `<option value="${v}" ${cfg.target === v ? 'selected' : ''}>${wan(v)}</option>`).join('')}</select>` : ''}
     ${cfg.winMode === 'time' ? `<label>遊戲時間（時間到時淨資產最高的人贏）</label><select id="minutes" ${d}>${[15, 30, 60, 90, 120, 180].map(v => `<option value="${v}" ${cfg.minutes === v ? 'selected' : ''}>${v >= 60 ? v / 60 + ' 小時' : v + ' 分鐘'}</option>`).join('')}</select>` : ''}
-    <div class="small">${cfg.winMode === 'freedom' ? '被動收入（地產租金、投資收入、股利）最先超過自己每月總支出的人獲勝（擺脫老鼠賽跑，約 40～70 回合），之後會開放富爸爸模式。' : cfg.winMode === 'netWorth' ? '淨資產 = 現金 + 地產 + 投資 + 股票 − 負債，不含自住房和車子。' : '時間到時會把這一輪玩完再結算，淨資產最高的人獲勝。'}其他人都破產時，剩下的人直接獲勝。</div>`;
+    <div class="small">${cfg.winMode === 'freedom' ? `每月被動收入（地產租金、投資收入、股利）最先達到自己薪水 ${cfg.freeMult || 2} 倍的人獲勝。例如月薪 5 萬，被動收入要 ${(cfg.freeMult || 2) * 5} 萬。預估 ${MULT_EST[cfg.freeMult || 2]}（照真實報酬率，倍數越高越久）。` : cfg.winMode === 'netWorth' ? '淨資產 = 現金 + 地產 + 投資 + 股票 − 負債，不含自住房和車子。' : '時間到時會把這一輪玩完再結算，淨資產最高的人獲勝。'}其他人都破產時，剩下的人直接獲勝。</div>`;
 }
 function bindWinSettings(cfg, redraw) {
   document.querySelectorAll('#wm button').forEach(b => { b.onclick = () => { cfg.winMode = b.dataset.m; redraw(); }; });
+  document.querySelectorAll('#mult button').forEach(b => { b.onclick = () => { cfg.freeMult = +b.dataset.x; redraw(); }; });
   const t = document.getElementById('target'); if (t) t.onchange = () => { cfg.target = +t.value; };
   const m = document.getElementById('minutes'); if (m) m.onchange = () => { cfg.minutes = +m.value; };
 }
@@ -396,7 +400,7 @@ function renderLobby() {
   on('start', async () => {
     let ai = 0;
     const players = r.seats.map(s => s.type === 'human' ? { name: s.name, uid: s.uid } : { name: '電腦' + (++ai), ai: s.type === 'ai' ? s.level : 'normal' });
-    const st = createGame({ ...r.meta.settings, liveMarket: true }, players, Date.now() & 0x7fffffff, Date.now());
+    const st = createGame({ freeMult: 2, ...r.meta.settings, liveMarket: true }, players, Date.now() & 0x7fffffff, Date.now());   // 舊房間沒設定倍數就用 2 倍
     await r.writeState(st); await r.setStatus('playing');
   });
 }
@@ -416,7 +420,7 @@ function startOnlineGame() {
     r.listenActions((uid, a) => {
       if (G.mode !== 'online-game' || G.room !== r || !G.state) return;
       const seat = G.state.players.findIndex(p => p.uid === uid);
-      if (seat >= 0 && (seat === G.state.cur || a.type === 'buyStock' || a.type === 'sellStock')) doApply(seat, a);
+      if (seat >= 0 && (seat === G.state.cur || ANYTIME.has(a.type))) doApply(seat, a);
     });
   }
   recordGameStart(r.state, 'online');
@@ -470,23 +474,23 @@ function submit(action, seat) {
   const s = G.state; if (!s) return;
   seat = seat ?? s.cur;
   if (!G.mySeats.has(seat)) return;
-  const anytime = action.type === 'buyStock' || action.type === 'sellStock';
+  const anytime = ANYTIME.has(action.type);
   if (anytime) {   // 下單後立刻有反應；6 秒內沒成交就提醒
     const tag = G.pendingTrade = { t: Date.now() };
     setTimeout(() => { if (G.pendingTrade === tag) { G.pendingTrade = null; toast('⚠️ 還沒收到成交回覆，請確認網路後再試一次'); renderGame(); } }, 6000);
   }
   if (isHostLike()) { if (!doApply(seat, action) && anytime) G.pendingTrade = null; }
-  else { G.room.sendAction(action); if (!anytime) { G.waiting = true; renderGame(); } else { toast('📨 下單中…', 1500); renderGame(); } }
+  else { G.room.sendAction(action); if (!anytime) { G.waiting = true; renderGame(); } else { toast(action.type.endsWith('Stock') ? '📨 下單中…' : '📨 送出中…', 1500); renderGame(); } }
 }
 function receiveState(s) { const prev = G.state; G.state = s; G.waiting = false; tradeAck(prev, s); enqueue(s); }
 // 股票成交回報：一收到新狀態就馬上告訴你成交了，並更新股市畫面（不等前面的動畫）
 function tradeAck(prev, ns) {
   if (!prev || !ns || !ns.log || prev.gameId !== ns.gameId) return;
   const fresh = ns.log.filter(e => e.n > (prev.logN || 0));   // 用紀錄編號找出新的紀錄（內容一樣的兩筆也分得出來）
-  const mine = fresh.filter(e => G.mySeats.has(e.p) && /^📈|^📉/.test(e.t));
+  const mine = fresh.filter(e => G.mySeats.has(e.p) && (/^📈|^📉/.test(e.t) || G.pendingTrade));
   if (!mine.length) return;
-  G.pendingTrade = null;
-  for (const e of mine) toast('✅ 成交！' + e.t.replace(/^📈 |^📉 /, '').replace(/^[^：]+：/, ''), 4200);
+  G.pendingTrade = null; G.ackSeq = ns.seq;   // 這一步已經有回報，畫面不再重複顯示金額
+  for (const e of mine) toast((/^📈|^📉/.test(e.t) ? '✅ 成交！' : '✅ ') + e.t.replace(/^\S+ (?=[^：]+：)/u, '').replace(/^[^：]+：/, ''), 4200);
   if (G.busy) renderGame();
 }
 function enqueue(s) { G.queue.push(s); pump(); }
@@ -543,7 +547,7 @@ async function present(s, instant) {
     const sums = {};
     for (const e of s.fx) if (e.t === 'cash' && e.d) sums[e.p] = (sums[e.p] || 0) + e.d;
     const special = new Set(s.fx.filter(e => ['toll', 'tax', 'payday', 'investWin', 'investLose'].includes(e.t)).flatMap(e => [e.p, e.to]));
-    const tradeStep = s.log.length && /^📈|^📉/.test(s.log[s.log.length - 1].t);   // 股票成交已經有成交回報，不再重複顯示金額
+    const tradeStep = G.ackSeq === s.seq || (s.log.length && /^📈|^📉/.test(s.log[s.log.length - 1].t));   // 股票、銀行、城市已經有回報，不再重複顯示金額
     if (!tradeStep) for (const [p, d] of Object.entries(sums)) if (!special.has(+p)) toast(`${s.players[p].name} ${d > 0 ? '+' : '−'}${fmt(Math.abs(d)).replace('-', '')}`);
     if (s.fx.some(e => e.t === 'free')) toast('🎉 財務自由！');
   }
@@ -598,6 +602,8 @@ function fallback(s) {
 // ======================= 遊戲畫面 =======================
 const canAct = () => { const s = G.shown; return s && G.state && s.seq === G.state.seq && !G.busy && !G.waiting && G.mySeats.has(s.cur) && s.phase !== 'over'; };
 const canOptional = () => canAct() && (G.shown.phase === 'roll' || G.shown.phase === 'action');
+// 股票、銀行、城市隨時能操作：只要是自己的座位、還沒出局、遊戲進行中
+const canAnytime = me => { const s = G.state; return !!s && G.mySeats.has(me) && s.players[me] && !s.players[me].out && s.phase !== 'role' && s.phase !== 'over'; };
 function viewIdx() {
   const s = G.shown;
   // 本機多人輪流玩：顯示目前輪到的真人；否則固定顯示自己
@@ -748,15 +754,15 @@ function goalInfo(s, i) {
   if (st.winMode === 'netWorth') { const v = netWorth(s, i); return { label: '淨資產', v, goal: st.target, pct: Math.max(0, Math.min(100, Math.round(v / st.target * 100))), text: `淨資產 ${wan(v)}／目標 ${wan(st.target)}` }; }
   if (st.winMode === 'time') { const v = netWorth(s, i); const top = Math.max(1, ...s.players.map((q, k) => q.out ? 0 : netWorth(s, k))); return { label: '淨資產', v, goal: null, pct: Math.max(0, Math.min(100, Math.round(v / top * 100))), text: `淨資產 ${wan(v)}（限時 ${st.minutes} 分鐘，時間到最高者贏）` }; }
   const v = passiveIncome(s, i); const g = passiveTarget(s, i);
-  return { label: '被動月收入', v, goal: g, pct: g > 0 ? Math.min(100, Math.round(v / g * 100)) : 0, text: st.passiveGoal > 0 ? `被動月收入 ${wan(v)}／${wan(g)}` : `被動收入 ${wan(v)}／支出 ${wan(g)}` };
+  return { label: '被動月收入', v, goal: g, pct: g > 0 ? Math.min(100, Math.round(v / g * 100)) : 0, text: st.freeMult > 0 ? `被動收入 ${wan(v)}／目標 ${wan(g)}` : st.passiveGoal > 0 ? `被動月收入 ${wan(v)}／${wan(g)}` : `被動收入 ${wan(v)}／支出 ${wan(g)}` };
 }
-function goalTitle(st) { return st.winMode === 'netWorth' ? `淨資產先到 ${wan(st.target)} 就贏！` : st.winMode === 'time' ? `限時 ${st.minutes} 分鐘，淨資產最高的人贏！` : (st.passiveGoal > 0 ? `被動月收入先到 ${wan(st.passiveGoal)} 就贏！` : '被動收入超過每月支出就贏！'); }
+function goalTitle(st) { return st.winMode === 'netWorth' ? `淨資產先到 ${wan(st.target)} 就贏！` : st.winMode === 'time' ? `限時 ${st.minutes} 分鐘，淨資產最高的人贏！` : (st.freeMult > 0 ? `被動收入達到薪水 ${st.freeMult} 倍就財富自由！` : st.passiveGoal > 0 ? `被動月收入先到 ${wan(st.passiveGoal)} 就贏！` : '被動收入超過每月支出就贏！'); }
 function chipHTML(s, p, i, rank) {
   const gi = goalInfo(s, i);
   const offline = G.mode === 'online-game' && p.uid && G.room && !G.room.isOnline(p.uid);
   return `<div class="chip ${i === s.cur ? 'cur' : ''} ${p.out ? 'out' : ''}" data-chip="${i}">
     <div class="rank">${p.out ? '出局' : `${MEDAL[rank] || ''}第 ${rank} 名`}</div>
-    <div class="nm"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${G.mySeats.has(i) && G.mode === 'online-game' ? '<span class="tag">你</span>' : ''}${p.ai ? `<span class="tag">電腦</span>` : ''}${offline ? '<span class="tag" style="background:#b23a2b">離線代打</span>' : ''}${p.free ? '<span class="tag" style="background:var(--green)">自由</span>' : ''}${p.skip ? '<span class="tag" style="background:#777">失業</span>' : ''}</div>
+    <div class="nm"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>${G.mySeats.has(i) && G.mode === 'online-game' ? '<span class="tag">你</span>' : ''}${p.ai ? `<span class="tag">電腦</span>` : ''}${offline ? '<span class="tag" style="background:#b23a2b">離線代打</span>' : ''}${p.free ? '<span class="tag" style="background:var(--green)" title="被動收入已超過每月支出">收支自由</span>' : ''}${p.skip ? '<span class="tag" style="background:#777">失業</span>' : ''}</div>
     <div class="job">${p.prof ? (PROF_ICON[p.prof] || '') + ' ' : ''}${esc(p.profName)}・淨資產 <span class="num">${wan(netWorth(s, i))}</span></div>
     <div class="cash num">${fmt(p.cash)}</div>
     <div class="bar" title="${gi.label}／目標"><i style="width:${gi.pct}%"></i></div>
@@ -792,7 +798,7 @@ function reportHTML(s, me, readOnly = false) {
     <div class="small" style="margin-top:6px">🎯 ${goalTitle(s.settings)}　目前${gi.text}</div>
     <div class="bar" style="height:12px"><i style="width:${gi.pct}%"></i></div>
     <div class="small">被動月收入 ${fmt(b.passive)}・每月總支出 ${fmt(b.expenseTotal)}</div>
-    ${!p.prof ? '<div class="hint">還沒抽職業，抽完就會看到薪水、支出和起始資金。</div>' : G.tips ? `<div class="hint">${b.passive > b.expenseTotal ? '被動收入已經超過每月支出，你已經擺脫老鼠賽跑！' : `被動收入還差 ${fmt(b.expenseTotal - b.passive)} 就能超過每月支出、擺脫老鼠賽跑。`}被動收入來自地產租金、投資成功的生意與房產、股票 ETF 股利。走完一圈就是一個月，經過起點會領這個月的現金流。</div>` : ''}
+    ${!p.prof ? '<div class="hint">還沒抽職業，抽完就會看到薪水、支出和起始資金。</div>' : G.tips ? `<div class="hint">${s.settings.freeMult > 0 ? (b.passive >= passiveTarget(s, me) ? '你已經財富自由了！' : `被動收入還差 ${fmt(passiveTarget(s, me) - b.passive)} 就能達到薪水的 ${s.settings.freeMult} 倍、財富自由。${b.passive > b.expenseTotal ? '被動收入已經超過每月支出，不用工作也過得下去了。' : ''}`) : b.passive > b.expenseTotal ? '被動收入已經超過每月支出！' : `被動收入還差 ${fmt(b.expenseTotal - b.passive)} 就能超過每月支出。`}被動收入來自地產租金、投資成功的生意與房產、股票 ETF 股利。走完一圈就是一個月，經過起點會領這個月的現金流。</div>` : ''}
     <table class="ledger"><caption>損益表（每月）</caption>
       ${b.income.map(x => row(esc(x.name), fmt(x.v))).join('')}
       ${row('收入合計', fmt(p.salary + b.passive), 'total')}
@@ -894,7 +900,8 @@ function stockHTML(s) {
 }
 
 function bankHTML(s, me, p) {
-  const cap = loanCapacity(s, me); const mine = canOptional() && s.cur === me;
+  s = latest(s); p = s.players[me];
+  const cap = loanCapacity(s, me); const mine = canAnytime(me);
   const opts = [10000, 100000, 500000].filter(v => v <= cap);
   const inc = monthlyIncome(s, me), dp = debtPayments(s, me);
   return `<table class="ledger">${row('信用貸款餘額', fmt(p.bankLoan))}${row('每月利息（年利率 6%）', fmt(-Math.round(p.bankLoan * LOAN_RATE)))}
@@ -906,7 +913,7 @@ function bankHTML(s, me, p) {
 }
 
 function cityHTML(s, me) {
-  const mine = canOptional() && s.cur === me; const p = s.players[me];
+  s = latest(s); const mine = canAnytime(me); const p = s.players[me];
   const groups = [...REGIONS.map((rg, r) => ({ name: rg.name + '區', color: rg.color, tiles: REGION_TILES[r], r })), { name: '車站', color: '#555', tiles: STATION_TILES }, { name: '公用事業', color: '#4f8fbf', tiles: UTILITY_TILES }];
   return `${G.tips ? '<div class="hint">走到自己的城市可以加蓋一層：1～4 棟房子，第 5 次蓋成旅館。買齊同一區的城市，空地過路費變兩倍，而且隨時都能在這裡加蓋。缺錢時可以把房子半價賣回銀行，或把空地抵押拿半價（抵押中收不到過路費和租金，贖回要付 55%）。</div>' : ''}
   ${groups.map(gp => `<table class="ledger"><caption style="color:${gp.color}">${gp.name}${gp.r != null && ownsRegion(s, me, gp.r) ? '（已買齊）' : ''}</caption>
@@ -1085,7 +1092,7 @@ function watchHTML(s) {
 
 // 看股市、紀錄、報表、聊天時遊戲照常進行（股票隨時都能買賣）；
 // 只有開著銀行、城市（抵押、賣房等只能在自己回合做的事）或按了「等等」才停下來等你
-const PASSIVE_SHEETS = new Set(['stock', 'log', 'report', 'chat']);
+const PASSIVE_SHEETS = new Set(['stock', 'log', 'report', 'chat', 'bank', 'city']);
 function blockingUI() { return G.hold || (G.sheet && !PASSIVE_SHEETS.has(G.sheet)) || G.popup != null || G.menu; }
 function scheduleAutoEnd(s) {
   clearTimeout(G.autoEnd);
@@ -1165,16 +1172,17 @@ function bindGame(s, me) {
   if (sq) { sq.oninput = () => { G.stockQuery = sq.value; G.stockFocus = true; renderGame(); }; sq.onblur = () => { G.stockFocus = false; }; if (G.stockFocus) { sq.focus(); sq.setSelectionRange(sq.value.length, sq.value.length); } }
   const ss = document.getElementById('ssort'); if (ss) ss.onchange = () => { G.stockSort = ss.value; renderGame(); };
   const sb = document.querySelector('.sheet .body'); if (sb && G.sheet === 'stock') { sb.scrollTop = G.stockScroll || 0; sb.onscroll = () => { G.stockScroll = sb.scrollTop; }; }
-  q('[data-loan]').forEach(b => b.onclick = () => submit({ type: 'loan', amount: +b.dataset.loan }));
-  q('[data-pay]').forEach(b => b.onclick = () => submit({ type: 'repay', target: 'bank', amount: +b.dataset.pay }));
-  q('[data-repay]').forEach(b => b.onclick = () => submit({ type: 'repay', target: b.dataset.repay }));
-  q('[data-build]').forEach(b => b.onclick = () => submit({ type: 'build', tile: +b.dataset.build }));
-  q('[data-sellcity]').forEach(b => b.onclick = () => confirmBox(`確定要把 ${BOARD[+b.dataset.sellcity].name} 以七折賣回銀行嗎？`, () => submit({ type: 'sellCity', tile: +b.dataset.sellcity })));
-  q('[data-sellhouse]').forEach(b => b.onclick = () => submit({ type: 'sellHouse', tile: +b.dataset.sellhouse }));
-  q('[data-mortgage]').forEach(b => b.onclick = () => submit({ type: 'mortgage', tile: +b.dataset.mortgage }));
-  q('[data-unmortgage]').forEach(b => b.onclick = () => submit({ type: 'unmortgage', tile: +b.dataset.unmortgage }));
-  q('[data-sellasset]').forEach(b => b.onclick = () => submit({ type: 'sellAsset', id: +b.dataset.sellasset }));
-  q('[data-sellcity2]').forEach(b => b.onclick = () => submit({ type: 'sellCity', tile: +b.dataset.sellcity2 }));
+  const vi = () => viewIdx();   // 銀行、城市操作都算自己的座位（不一定輪到自己）
+  q('[data-loan]').forEach(b => b.onclick = () => submit({ type: 'loan', amount: +b.dataset.loan }, vi()));
+  q('[data-pay]').forEach(b => b.onclick = () => submit({ type: 'repay', target: 'bank', amount: +b.dataset.pay }, vi()));
+  q('[data-repay]').forEach(b => b.onclick = () => submit({ type: 'repay', target: b.dataset.repay }, vi()));
+  q('[data-build]').forEach(b => b.onclick = () => submit({ type: 'build', tile: +b.dataset.build }, vi()));
+  q('[data-sellcity]').forEach(b => b.onclick = () => confirmBox(`確定要把 ${BOARD[+b.dataset.sellcity].name} 以七折賣回銀行嗎？`, () => submit({ type: 'sellCity', tile: +b.dataset.sellcity }, vi())));
+  q('[data-sellhouse]').forEach(b => b.onclick = () => submit({ type: 'sellHouse', tile: +b.dataset.sellhouse }, vi()));
+  q('[data-mortgage]').forEach(b => b.onclick = () => submit({ type: 'mortgage', tile: +b.dataset.mortgage }, vi()));
+  q('[data-unmortgage]').forEach(b => b.onclick = () => submit({ type: 'unmortgage', tile: +b.dataset.unmortgage }, vi()));
+  q('[data-sellasset]').forEach(b => b.onclick = () => submit({ type: 'sellAsset', id: +b.dataset.sellasset }, vi()));
+  q('[data-sellcity2]').forEach(b => b.onclick = () => submit({ type: 'sellCity', tile: +b.dataset.sellcity2 }, vi()));
   on('bk', () => confirmBox('確定要宣告破產嗎？你會退出這場遊戲。', () => submit({ type: 'bankrupt' })));
   on('popclose', () => { G.popup = null; renderGame(); });
   on('popclose2', () => { G.popup = null; renderGame(); });
@@ -1359,9 +1367,9 @@ function openAudio() {
     const a = audioPrefs(); const playing = currentTrack();
     el.innerHTML = `<div class="gcard"><div class="head" style="background:var(--ink)"><span>🎵 音樂與音效</span><button class="xbtn" id="ax" aria-label="關閉">✕</button></div><div class="inner stack">
       <div class="arow"><button class="tog ${a.music ? 'on' : ''}" id="amusic">${a.music ? '🔊' : '🔇'} 背景音樂</button>
-        <input type="range" min="0" max="100" step="5" value="${a.musicVol}" id="amvol" aria-label="背景音樂音量"><b class="num" id="amvt">${a.musicVol}</b></div>
+        <input type="range" class="vol" min="0" max="100" step="5" value="${a.musicVol}" style="--v:${a.musicVol}%" id="amvol" aria-label="背景音樂音量"><b class="num" id="amvt">${a.musicVol}</b></div>
       <div class="arow"><button class="tog ${a.sfx ? 'on' : ''}" id="asfx">${a.sfx ? '🔊' : '🔇'} 音效</button>
-        <input type="range" min="0" max="100" step="5" value="${a.sfxVol}" id="asvol" aria-label="音效音量"><b class="num" id="asvt">${a.sfxVol}</b></div>
+        <input type="range" class="vol" min="0" max="100" step="5" value="${a.sfxVol}" style="--v:${a.sfxVol}%" id="asvol" aria-label="音效音量"><b class="num" id="asvt">${a.sfxVol}</b></div>
       <label>選曲</label>
       <div class="tracks">
         <button class="trk ${a.track === 'auto' ? 'on' : ''}" data-trk="auto"><span class="ti">🎬</span><b>自動依情境</b><span class="small">首頁輕快、平常溫暖、有人快贏了換戰鬥、快破產換緊張</span></button>
@@ -1374,9 +1382,9 @@ function openAudio() {
     $('ax').onclick = $('aok').onclick = () => el.remove();
     $('amusic').onclick = () => { unlock(); setMusic(!audioPrefs().music); draw(); };
     $('asfx').onclick = () => { unlock(); setSfx(!audioPrefs().sfx); draw(); if (audioPrefs().sfx) sfx.coin(); };
-    $('amvol').oninput = e => { unlock(); setMusicVolume(e.target.value); $('amvt').textContent = e.target.value; };
+    $('amvol').oninput = e => { unlock(); setMusicVolume(e.target.value); $('amvt').textContent = e.target.value; e.target.style.setProperty('--v', e.target.value + '%'); };
     $('amvol').onchange = () => draw();
-    $('asvol').oninput = e => { setSfxVolume(e.target.value); $('asvt').textContent = e.target.value; };
+    $('asvol').oninput = e => { setSfxVolume(e.target.value); $('asvt').textContent = e.target.value; e.target.style.setProperty('--v', e.target.value + '%'); };
     $('asvol').onchange = () => { unlock(); sfx.coin(); draw(); };
     el.querySelectorAll('[data-trk]').forEach(b => b.onclick = () => { unlock(); const id = b.dataset.trk; setTrack(id); if (id !== 'auto') previewTrack(id); setTimeout(draw, 250); });
   };

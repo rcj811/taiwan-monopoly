@@ -3,7 +3,7 @@ import { aiAction } from '../src/ai.js';
 const N = +process.argv[2] || 200, mode = process.argv[3] || 'freedom', lvls = (process.argv[4]||'normal,normal,normal,normal').split(',');
 let rounds = [], wins = {}, profWins = {}, errs = 0, bankr = 0, stuck = 0;
 for (let g = 0; g < N; g++) {
-  const s = createGame({ winMode: mode, target: +process.env.T||10000000 }, lvls.map((l,i) => ({ name: 'P'+i, ai: l })), g * 7919 + 1, 0);
+  const s = createGame({ winMode: mode, target: +process.env.T||10000000, freeMult: +process.env.M||0 }, lvls.map((l,i) => ({ name: 'P'+i, ai: l })), g * 7919 + 1, 0);
   let steps = 0;
   while (s.phase !== 'over' && steps < 20000) {
     const a = aiAction(s, s.cur);

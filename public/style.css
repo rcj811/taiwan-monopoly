@@ -143,7 +143,7 @@ h1,h2,h3{margin:0;line-height:1.1}
   .sheet{right:356px;top:calc(max(8px,env(safe-area-inset-top)) + 128px);bottom:150px}
   .players{padding-right:130px}
   .topright{top:max(8px,env(safe-area-inset-top))}
-  .tabs button[data-tab="report"]{display:none}
+  .tabs button[data-tab="report"],.tabs button[data-tab="log"]{display:none}   /* 電腦版左右兩邊已經有報表和紀錄 */
   .lastlog{display:none}
 }
 @media(max-width:899px){
@@ -300,3 +300,9 @@ button.sm{padding:4px 10px;font-size:13px;min-height:0}
 .trk{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px;min-height:0}
 .trk .ti{font-size:22px}.trk.on{outline:3px solid #c8372d;background:#fff6e6}
 .trk .playing{color:#c8372d;font-size:12px}
+
+/* 音量滑桿：填色跟著數值，100 就整條填滿 */
+input.vol{-webkit-appearance:none;appearance:none;height:10px;border-radius:6px;background:linear-gradient(90deg,#c8372d 0 var(--v,50%),#dcd2bd var(--v,50%) 100%);outline:none;padding:0;margin:0 4px}
+input.vol::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid #c8372d;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:pointer}
+input.vol::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#fff;border:3px solid #c8372d;cursor:pointer}
+input.vol::-moz-range-track{background:transparent}

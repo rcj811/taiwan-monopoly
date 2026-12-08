@@ -69,7 +69,8 @@ export function taxDue(s, pi, t) {
   return t.amount || 0;
 }
 // 每個人的被動收入目標：有設定固定金額就用那個，否則是「超過自己每月總支出」
-export const passiveTarget = (s, pi) => (s.settings.passiveGoal > 0 ? s.settings.passiveGoal : totalExpenses(s, pi));
+// 財富自由的目標：每月被動收入 ≥ 自己薪水 × N 倍（freeMult，2～5）；舊設定沿用固定金額或「超過支出」
+export const passiveTarget = (s, pi) => { const st = s.settings; if (st.freeMult > 0) return s.players[pi].salary * st.freeMult; return st.passiveGoal > 0 ? st.passiveGoal : totalExpenses(s, pi); };
 export const assetLoanRate = a => (a.kind === 're' ? MORT_LOAN_RATE : BIZ_LOAN_RATE);
 export const buildCost = i => Math.round(BOARD[i].price * BUILD_COST_RATE);
 export function cityValue(s, i) { const c = s.cities[i]; if (c && c.mortgaged) return Math.round(BOARD[i].price * MORTGAGE_RATE); return BOARD[i].price + (c ? c.level * buildCost(i) : 0); }
@@ -378,7 +379,7 @@ function checkWin(s) {
   if (s.phase === 'over') return;
   s.players.forEach((p, i) => {
     if (!p.out && p.prof && !p.free && passiveIncome(s, i) > totalExpenses(s, i)) {
-      p.free = true; log(s, `🎉 ${p.name}：被動收入超過每月總支出，擺脫老鼠賽跑！`, i); fx(s, { t: 'free', p: i });
+      p.free = true; log(s, `🎉 ${p.name}：被動收入超過每月總支出，不用工作也過得下去了！`, i); fx(s, { t: 'free', p: i });
     }
   });
   const act = actives(s);
@@ -387,7 +388,7 @@ function checkWin(s) {
   const st = s.settings;
   if (st.winMode === 'freedom') {
     const f = act.find(i => s.players[i].prof && passiveTarget(s, i) > 0 && passiveIncome(s, i) >= passiveTarget(s, i));
-    if (f != null) return setWinner(s, f, st.passiveGoal > 0 ? `被動月收入最先達到 ${wan(st.passiveGoal)}！富爸爸模式即將開放。` : `被動收入 ${wan(passiveIncome(s, f))} 超過每月總支出 ${wan(totalExpenses(s, f))}，最先擺脫老鼠賽跑！富爸爸模式即將開放。`);
+    if (f != null) return setWinner(s, f, st.freeMult > 0 ? `每月被動收入 ${wan(passiveIncome(s, f))}，達到薪水 ${wan(s.players[f].salary)} 的 ${st.freeMult} 倍，最先財富自由！` : st.passiveGoal > 0 ? `被動月收入最先達到 ${wan(st.passiveGoal)}，財富自由！` : `被動收入 ${wan(passiveIncome(s, f))} 超過每月總支出 ${wan(totalExpenses(s, f))}，最先財富自由！`);
   }
   if (st.winMode === 'netWorth') {
     const w = act.find(i => netWorth(s, i) >= st.target);
@@ -579,11 +580,12 @@ function market(s, pi, card) {
 
 // ---------- 套用動作 ----------
 // 回傳 null 表示成功，否則是錯誤訊息
-const ANYTIME = new Set(['buyStock', 'sellStock']);
+// 股票、銀行（借款還款）、城市（加蓋、賣房、抵押、贖回、賣地）、賣投資：隨時都能做，不用等輪到自己
+export const ANYTIME = new Set(['buyStock', 'sellStock', 'loan', 'repay', 'build', 'sellCity', 'sellAsset', 'mortgage', 'unmortgage', 'sellHouse']);
 export function applyAction(s, pi, a, now = Date.now()) {
   if (s.phase === 'over') return '遊戲已結束';
   if (s.settings.liveMarket) s.stocks = pricesAt(now);   // 全站共用的即時股市
-  if (ANYTIME.has(a.type)) {   // 股票隨時可以買賣，不用等輪到自己
+  if (ANYTIME.has(a.type)) {
     const p = s.players[pi]; if (!p || p.out) return '你已經出局了';
     if (s.phase === 'role') return '還沒開始';
     s.fx = []; const err = optional(s, pi, p, a); if (err) return err;

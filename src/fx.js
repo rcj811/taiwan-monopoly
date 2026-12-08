@@ -106,7 +106,7 @@ export function playEffects(s, events) {
         wait = Math.max(wait, 1800); break;
       case 'free':
         confetti(90);
-        banner('🎆', `${nm(e.p)} 擺脫老鼠賽跑！`, '被動收入超過每月支出', '#e0a21e', 2600);
+        banner('🎆', `${nm(e.p)} 被動收入超過支出！`, '不用工作也過得下去了，離財富自由更近一步', '#e0a21e', 2600);
         wait = Math.max(wait, 1500); break;
       case 'role':
         confetti(30); break;

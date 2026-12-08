@@ -57,7 +57,7 @@ export const RENT_YIELD = [0.006, 0.0065, 0.007, 0.0075, 0.008, 0.009];
 export const REGION_RENT_BONUS = 1.3;
 export const START_CASH = 1500 * U;   // 起始資金 300 萬
 export const BAIL = 50 * U;           // 保釋金 10 萬
-// 勝利目標：被動月收入超過自己每月的總支出（擺脫老鼠賽跑，富爸爸原版的目標）。0 代表用這個規則
+// 舊版勝利目標（固定金額）；0 代表「超過每月支出」。新遊戲改用「被動收入 ≥ 薪水 × N 倍」（settings.freeMult）
 export const PASSIVE_GOAL = 0; // 被動月收入 20 萬（約一般家庭每月支出的 4～5 倍，真正財務自由）
 export const MORTGAGE_RATE = 0.5, UNMORTGAGE_RATE = 0.55;
 export const CITY_LOAN_DOWN = 0.3;
@@ -79,7 +79,7 @@ export const PROFESSIONS = [
   { id: 'sales', name: '業務', salary: 70000, tax: 6000, homeLoanPay: 18000, carPay: 8000, cardPay: 4000, otherExp: 20000, childExp: 8000, homeLoan: 3800000, carLoan: 300000, cardDebt: 80000, savings: 110000, desc: '業績好就賺得多，花錢也比較大方。' },
   { id: 'manager', name: '店長', salary: 48000, tax: 2500, homeLoanPay: 11000, carPay: 3000, cardPay: 2000, otherExp: 15000, childExp: 6000, homeLoan: 2400000, carLoan: 120000, cardDebt: 40000, savings: 50000, desc: '管理門市，熟悉做生意的眉角。' },
   { id: 'driver', name: '計程車司機', salary: 45000, tax: 1500, homeLoanPay: 9000, carPay: 7000, cardPay: 1500, otherExp: 13000, childExp: 6000, homeLoan: 1900000, carLoan: 280000, cardDebt: 30000, savings: 40000, desc: '自己就是老闆，但車貸壓力不小。' },
-  { id: 'doctor', name: '醫師', salary: 180000, tax: 30000, homeLoanPay: 45000, carPay: 15000, cardPay: 6000, otherExp: 40000, childExp: 15000, homeLoan: 9800000, carLoan: 900000, cardDebt: 120000, savings: 120000, desc: '收入最高，但支出也最高，最難擺脫老鼠賽跑。' },
+  { id: 'doctor', name: '醫師', salary: 180000, tax: 30000, homeLoanPay: 45000, carPay: 15000, cardPay: 6000, otherExp: 40000, childExp: 15000, homeLoan: 9800000, carLoan: 900000, cardDebt: 120000, savings: 120000, desc: '收入最高，但支出也最高；財富自由的目標是薪水的幾倍，所以最難達成。' },
   { id: 'delivery', name: '外送員', salary: 42000, tax: 1000, homeLoanPay: 0, carPay: 3000, cardPay: 2000, otherExp: 26000, childExp: 6000, homeLoan: 0, carLoan: 60000, cardDebt: 40000, savings: 30000, desc: '騎機車穿梭大街小巷，收入靠跑單，租屋生活。' },
   { id: 'chef', name: '廚師', salary: 50000, tax: 2000, homeLoanPay: 12000, carPay: 3000, cardPay: 2000, otherExp: 16000, childExp: 6500, homeLoan: 2600000, carLoan: 90000, cardDebt: 30000, savings: 60000, desc: '在餐廳掌廚，夢想有一天開自己的店。' },
   { id: 'civil', name: '公務員', salary: 52000, tax: 2500, homeLoanPay: 13000, carPay: 4000, cardPay: 1500, otherExp: 16000, childExp: 6500, homeLoan: 2700000, carLoan: 160000, cardDebt: 30000, savings: 120000, desc: '鐵飯碗，收入穩定、存款最多。' },
