@@ -224,7 +224,7 @@ function showSetup(kind) {
           ${kind === 'local' ? '<option value="human">真人</option>' : '<option value="open">開放給朋友</option>'}
           <option value="easy">電腦・簡單</option><option value="normal">電腦・普通</option><option value="hard">電腦・困難</option>
         </select>`}</div>`).join('')}
-      ${winSettingsHTML(cfg)}
+      ${winSettingsHTML(cfg, false, kind !== 'local')}
       ${kind === 'online' ? `<label for="pw">房間密碼（4～12 字）</label><input id="pw" maxlength="12" placeholder="朋友要輸入這組密碼才能進來">` : ''}
       <div class="err" id="err"></div>
       <div class="row"><button class="ghost" id="back">返回</button><button class="primary" id="go">${kind === 'local' ? '開始遊戲' : '建立房間'}</button></div>
@@ -235,8 +235,8 @@ function showSetup(kind) {
     bindWinSettings(cfg, draw);
     on('back', showHome);
     on('go', async () => {
-      store.set('setup', { count: cfg.count, winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, lapMonths: cfg.lapMonths });
-      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, lapMonths: cfg.lapMonths || 1, liveMarket: true };
+      store.set('setup', { count: cfg.count, winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, lapMonths: cfg.lapMonths, rollSec: cfg.rollSec });
+      const settings = { winMode: cfg.winMode, target: cfg.target, minutes: cfg.minutes, freeMult: cfg.freeMult, lapMonths: cfg.lapMonths || 1, rollSec: kind === 'local' ? 5 : clampRoll(cfg.rollSec), liveMarket: true };
       const list = seats.slice(0, cfg.count);
       if (kind === 'local') {
         let ai = 0;
@@ -260,9 +260,9 @@ function showSetup(kind) {
   draw();
 }
 
-function winSettingsHTML(cfg, disabled = false) {
-  const d = disabled ? 'disabled' : '';
-  return `<label>勝利條件</label>
+function winSettingsHTML(cfg, disabled = false, online = false) {
+  const d = disabled ? 'disabled' : ''; const rs = clampRoll(cfg.rollSec);
+  return `${online ? `<label>自動擲骰秒數：<b id="rollsecv">${rs} 秒</b></label><input type="range" class="vol" id="rollsec" min="5" max="120" step="5" value="${rs}" style="--v:${(rs - 5) / 115 * 100}%" ${d} aria-label="自動擲骰秒數"><div class="small">輪到的人超過這個秒數沒擲骰，會自動幫他擲（5～120 秒）。</div>` : ''}<label>勝利條件</label>
     <div class="seg" id="wm">${[['freedom', '財富自由'], ['netWorth', '目標資產'], ['time', '限時']].map(([k, l]) => `<button ${d} data-m="${k}" class="${cfg.winMode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <label>時間速度</label><div class="seg" id="lap">${[[1, '一圈＝一個月'], [3, '一圈＝一季（3 個月）']].map(([v, l]) => `<button ${d} data-l="${v}" class="${(cfg.lapMonths || 1) === v ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="small">${(cfg.lapMonths || 1) === 3 ? '每經過起點領 3 個月的薪水、租金、股利，也付 3 個月的支出和利息：金額照真實，時間走得比較快。' : '每經過起點領 1 個月的現金流。'}</div>
@@ -277,7 +277,12 @@ function bindWinSettings(cfg, redraw) {
   document.querySelectorAll('#lap button').forEach(b => { b.onclick = () => { cfg.lapMonths = +b.dataset.l; redraw(); }; });
   const t = document.getElementById('target'); if (t) t.onchange = () => { cfg.target = +t.value; };
   const m = document.getElementById('minutes'); if (m) m.onchange = () => { cfg.minutes = +m.value; };
+  const r = document.getElementById('rollsec');
+  if (r) { r.oninput = () => { document.getElementById('rollsecv').textContent = r.value + ' 秒'; r.style.setProperty('--v', (r.value - 5) / 115 * 100 + '%'); }; r.onchange = () => { cfg.rollSec = clampRoll(r.value); redraw(); }; }
 }
+// 自動擲骰秒數：連線房間可設定 5～120 秒，其他一律 5 秒
+function clampRoll(v) { return Math.max(5, Math.min(120, Math.round((+v || 5) / 5) * 5)); }
+const rollSecs = s => clampRoll(s && s.settings && s.settings.rollSec);
 
 // ======================= 加入房間 =======================
 function showJoin(code) {
@@ -374,7 +379,7 @@ function renderLobby() {
       return `<div class="lobbyseat"><span class="dot" style="background:${PLAYER_COLORS[i]}"></span><div>${label}</div>${ctl}</div>`;
     }).join('')}
     ${host ? `<div class="row" style="margin-top:8px"><button class="mini" id="addseat" ${r.seats.length >= 6 ? 'disabled' : ''}>＋ 座位</button><button class="mini" id="delseat" ${r.seats.length <= 2 ? 'disabled' : ''}>－ 座位</button></div>` : ''}
-    ${winSettingsHTML(cfg, !host)}
+    ${winSettingsHTML(cfg, !host, true)}
     ${iAmOld ? `<div class="hint">你的版本比房主舊，請先更新才能一起玩。<div class="row" style="margin-top:6px"><button class="primary" id="verupd">更新並回到房間</button></div></div>` : ''}
     ${hostOld ? `<div class="hint">房主的版本比你舊，請房主重新整理網頁更新（你不用動）。</div>` : ''}
     ${host && badVer.length ? `<div class="hint">${badVer.map(s => esc(s.name)).join('、')} 的版本和你不同，請他們按「更新並回到房間」，大家版本一樣才能開始。</div>` : ''}
@@ -578,7 +583,7 @@ function afterIdle() {
   if (!auto && G.mode === 'online-game' && p.uid && !G.room.isOnline(p.uid)) auto = true;
   if (!auto) {
     // 真人沒反應：卡片 10 秒自動關閉，做決定 30 秒後自動選「不要」
-    const limit = s.phase === 'card' ? CARD_SECONDS * 1000 : s.phase === 'decide' ? DECIDE_SECONDS * 1000 : s.phase === 'roll' ? ROLL_SECONDS * 1000 : 0;
+    const limit = s.phase === 'card' ? CARD_SECONDS * 1000 : s.phase === 'decide' ? DECIDE_SECONDS * 1000 : s.phase === 'roll' ? rollSecs(s) * 1000 : 0;
     if (!limit) return;
     const left = limit - (Date.now() - (G.phaseSince || Date.now()));
     G.aiTimer = setTimeout(() => {
@@ -688,9 +693,9 @@ function renderGame(dimmed = false) {
       if (s.phase === 'role') { msg = `輪到${G.mySeats.size > 1 ? ' ' + esc(cur.name) + ' ' : '你'}抽職業！`; acts = '<button class="primary" data-a="role">🎭 抽職業</button>'; }
       else if (s.phase === 'roll' && cur.jail) {
         msg = `你在監獄裡（第 ${cur.jail} 回合）`;
-        acts = `<button class="primary" data-a="bail" ${cur.cash + loanCapacity(s, s.cur) >= BAIL ? '' : 'disabled'}>付保釋金 ${wan(BAIL)}</button>${cur.jailFree ? '<button class="green" data-a="jailcard">用出獄許可證</button>' : ''}<button data-a="roll2">🎲 擲骰子拚相同點數</button>${countdownHTML(ROLL_SECONDS)}`;
+        acts = `<button class="primary" data-a="bail" ${cur.cash + loanCapacity(s, s.cur) >= BAIL ? '' : 'disabled'}>付保釋金 ${wan(BAIL)}</button>${cur.jailFree ? '<button class="green" data-a="jailcard">用出獄許可證</button>' : ''}<button data-a="roll2">🎲 擲骰子拚相同點數</button>${countdownHTML(rollSecs(s))}`;
       }
-      else if (s.phase === 'roll') acts = `<button class="primary" data-a="roll2">🎲 擲骰子</button>${countdownHTML(ROLL_SECONDS)}`;
+      else if (s.phase === 'roll') acts = `<button class="primary" data-a="roll2">🎲 擲骰子</button>${countdownHTML(rollSecs(s))}`;
       else if (s.phase === 'action') {
         if (blockingUI()) { msg += '<span class="small">　操作完按「結束回合」</span>'; acts = '<button class="primary" data-a="end">結束回合</button>'; }
         else { msg = '即將換下一位…'; acts = '<button data-a="hold">等等，我還要操作</button>'; scheduleAutoEnd(s); }
@@ -1232,7 +1237,7 @@ function bindGame(s, me) {
 }
 
 function confirmBox(text, yes) {
-  const el = document.createElement('div'); el.className = 'modal';
+  const el = document.createElement('div'); el.className = 'modal confirmtop';
   el.innerHTML = `<div class="gcard"><div class="inner"><p>${esc(text)}</p><div class="acts"><button class="primary" id="cy">確定</button><button id="cn">取消</button></div></div></div>`;
   $ui.appendChild(el);
   el.querySelector('#cy').onclick = () => { el.remove(); yes(); };

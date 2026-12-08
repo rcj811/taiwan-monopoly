@@ -319,3 +319,8 @@ input.vol::-moz-range-track{background:transparent}
 .fxgcard .gi{font-size:76px}.fxgcard .gn{font-size:26px;font-weight:900;color:var(--c)}
 @keyframes gcard{0%{opacity:0;transform:translate(-50%,-150%) rotate(-30deg) scale(.6)}18%{opacity:1;transform:translate(-50%,-50%) rotate(4deg) scale(1.08)}28%{transform:translate(-50%,-50%) rotate(-4deg) scale(1)}85%{opacity:1}100%{opacity:0;transform:translate(-50%,-60%) scale(.9)}}
 @media(min-width:900px){.mystk.mycards .ml{max-height:200px}}
+
+/* 股市、銀行、城市隨時能操作：工具列按鈕和面板放在決定視窗、卡片視窗上層 */
+.tabs{position:relative;z-index:35;pointer-events:auto}
+.sheet{z-index:36}
+.modal.confirmtop{z-index:45}
