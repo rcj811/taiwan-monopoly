@@ -542,7 +542,11 @@ async function present(s, instant) {
     G.pendingMoods = moods(s, s.fx);
     if (G.shown && G.shown.cur !== s.cur && G.mySeats.has(s.cur) && !s.players[s.cur].ai) sfx.turn();
   }
-  if (!G.shown || G.shown.seq !== s.seq) G.phaseSince = Date.now();
+  // 倒數只在換人、換階段、棋子移動（例如擲出相同點數再擲一次）時重新計時；
+  // 中間買股票、借錢、抵押等操作不會讓倒數重來
+  const pk = s.pending ? `${s.pending.kind}:${s.pending.tile ?? ''}` : '';
+  const phaseKey = `${s.gameId}|${s.round}|${s.cur}|${s.phase}|${s.players[s.cur] ? s.players[s.cur].pos : ''}|${pk}`;
+  if (G.phaseKey !== phaseKey) { G.phaseKey = phaseKey; G.phaseSince = Date.now(); }
   G.shown = s; G.modalHidden = false; G.hold = false;
   if (s.phase === 'over') recordGameEnd(s); else recordGameProgress(s);
   if (s.phase === 'over' && G.mode === 'online-game' && G.room && !G.room.endHandled) {
