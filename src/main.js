@@ -75,6 +75,31 @@ const store = {
   del(k) { try { localStorage.removeItem('tm_' + k); } catch { /* 無法存取 */ } },
 };
 const params = new URLSearchParams(location.search);
+// 邀請連結：?room=房號#pw=密碼（和西瓜棋一樣，點連結直接進房）。密碼讀完就從網址拿掉；
+// 若要先跳去 Google 登入，先暫存在這個分頁，登入回來再接著進房
+let INVITE = null;
+{
+  const code = params.get('room'); const pm = location.hash.match(/(?:^#|&)pw=([^&]*)/);
+  if (code) INVITE = { code, pw: pm ? decodeURIComponent(pm[1]) : '' };
+  if (pm) { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* 無法改網址 */ } }
+  if (!INVITE) { try { INVITE = JSON.parse(sessionStorage.getItem('tm_invite') || 'null'); } catch { /* 無法存取 */ } }
+  try { sessionStorage.removeItem('tm_invite'); } catch { /* 無法存取 */ }
+  if (INVITE) { try { sessionStorage.setItem('tm_invite', JSON.stringify(INVITE)); } catch { /* 無法存取 */ } }
+}
+function dropInvite() {
+  INVITE = null; try { sessionStorage.removeItem('tm_invite'); } catch { /* 無法存取 */ }
+  const q = new URLSearchParams(location.search); if (!q.has('room')) return;
+  q.delete('room'); const qs = q.toString();
+  try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } catch { /* 無法改網址 */ }
+}
+const inviteLink = (code, pw) => `${location.origin}${location.pathname}?room=${code}${pw ? '#pw=' + encodeURIComponent(pw) : ''}`;
+// 複製或分享邀請（手機有分享選單就用，例如 LINE）
+async function shareInvite(code, pw, native) {
+  const text = `一起來玩台灣大富翁！點連結直接進房：\n${inviteLink(code, pw)}\n（房號 ${code}${pw ? '・密碼 ' + pw : ''}）`;
+  if (native && navigator.share) { try { await navigator.share({ title: '台灣大富翁', text }); return; } catch { /* 取消分享 */ } }
+  try { await navigator.clipboard.writeText(text); toast('✅ 邀請連結已複製，貼給朋友吧！'); }
+  catch { toast(`無法自動複製，請把房號 ${code}${pw ? '、密碼 ' + pw : ''} 告訴朋友`); }
+}
 const LEVEL_NAME = { easy: '簡單', normal: '普通', hard: '困難' };
 const clone = o => JSON.parse(JSON.stringify(o));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -123,7 +148,28 @@ function route(rejoin) {
   if (location.hash === '#admin') { showAdmin(); return; }
   if (!G.cloud.user) { showLogin(rejoin); return; }
   if (rejoin) { showHome(); doJoin(rejoin.code, rejoin.password, store.get('name', '玩家')); return; }
-  if (params.get('room')) showJoin(params.get('room')); else showHome();
+  if (INVITE) {   // 點邀請連結進來：有密碼又有暱稱就直接進房，否則先填
+    const v = INVITE;
+    if (v.pw && store.get('name', '')) { showConnecting(`正在進入房間 ${v.code}…`); doJoin(v.code, v.pw, store.get('name'), true); }
+    else showJoin(v.code, v.pw);
+    return;
+  }
+  autoResume();
+}
+// 重新整理或重開網頁：上次的房間還在就自動回去（和西瓜棋一樣）
+async function autoResume() {
+  const last = store.get('lastRoom', null);
+  if (!last || !last.password) { showHome(); return; }
+  showConnecting(`正在回到房間 ${last.code}…`);
+  try {
+    const t = await transport();
+    if (await Room.alive(t, last.code)) { await doJoin(last.code, last.password, store.get('name', '玩家'), true); return; }
+  } catch { /* 回不去就回首頁 */ }
+  store.del('lastRoom'); showHome();
+}
+function showConnecting(text) {
+  $ui.innerHTML = `<div class="screen"><div class="card stack"><div class="title">台灣大富翁</div><div class="sub">${esc(text)}</div><button class="ghost" id="cancelc">取消，回首頁</button></div></div>`;
+  on('cancelc', () => { G.cancelJoin = true; dropInvite(); store.del('lastRoom'); showHome(); });
 }
 window.addEventListener('hashchange', () => { if (G.cloud && location.hash === '#admin' && !(G.mode === 'online-game' || (G.mode === 'local' && G.shown && G.shown.phase !== 'over'))) route(); });
 function recordLoginOnce() {
@@ -304,31 +350,36 @@ function clampRoll(v) { return Math.max(5, Math.min(120, Math.round((+v || 5) / 
 const rollSecs = s => clampRoll(s && s.settings && s.settings.rollSec);
 
 // ======================= 加入房間 =======================
-function showJoin(code) {
+function showJoin(code, pw0 = '') {
   $ui.innerHTML = `<div class="screen"><div class="card stack">
     <h2>加入房間</h2>
     <div><label for="nm">你的暱稱（可以自己改）</label><input id="nm" maxlength="12" value="${esc(defaultName())}"></div>
     <div><label for="code">房號</label><input id="code" inputmode="numeric" maxlength="6" value="${esc(code)}" placeholder="6 位數字"></div>
-    <div><label for="pw">密碼</label><input id="pw" maxlength="12"></div>
+    <div><label for="pw">密碼</label><input id="pw" maxlength="12" value="${esc(pw0)}"></div>
     <div class="err" id="err"></div>
     <div class="row"><button class="ghost" id="back">返回</button><button class="primary" id="go">加入</button></div>
   </div></div>`;
-  on('back', showHome);
+  on('back', () => { dropInvite(); showHome(); });
   on('go', async () => {
     const nmEl = document.getElementById('nm');
     if (nmEl) { if (!nmEl.value.trim()) { document.getElementById('err').textContent = '請輸入暱稱'; return; } store.set('name', nmEl.value.trim()); }
     await doJoin(document.getElementById('code').value, document.getElementById('pw').value.trim(), store.get('name'));
   });
 }
-async function doJoin(code, pw, name) {
-  const err = document.getElementById('err');
+async function doJoin(code, pw, name, auto = false) {
+  const err = document.getElementById('err'); G.cancelJoin = false;
   try {
     if (err) err.textContent = '連線中…';
     const t = await transport();
     const room = await Room.join(t, code, pw, name);
+    if (G.cancelJoin) { room.leave(); return; }
     store.set('lastRoom', { code: room.code, password: pw });
-    G.password = pw; enterRoom(room);
-  } catch (e) { console.error(e); if (err) err.textContent = e.message || '加入失敗'; else showHome(); }
+    G.password = pw; dropInvite(); enterRoom(room);
+  } catch (e) {
+    console.error(e);
+    if (auto) { const v = INVITE; if (v) { showJoin(v.code, v.pw); const e2 = document.getElementById('err'); if (e2) e2.textContent = e.message || '加入失敗'; } else { store.del('lastRoom'); showHome(); toast('上次的房間已經不在了'); } return; }
+    if (err) err.textContent = e.message || '加入失敗'; else showHome();
+  }
 }
 
 async function transport() {
@@ -383,11 +434,12 @@ function renderLobby() {
   const hostVer = (r.members[r.meta.hostUid] && r.members[r.meta.hostUid].ver) || r.meta.ver || '';
   const badVer = humans.filter(s => r.members[s.uid] && r.members[s.uid].ver !== hostVer);
   const myVer = VERSION; const iAmOld = !host && myVer !== hostVer && verNum(myVer) < verNum(hostVer); const hostOld = myVer !== hostVer && verNum(hostVer) < verNum(myVer);
-  const url = location.origin + location.pathname;
   $ui.innerHTML = `<div class="screen"><div class="card">
     <div class="small" style="text-align:center">房號</div>
     <div class="code num">${esc(r.code)}</div>
-    <div class="row"><button id="copy">複製邀請（含網址、房號${G.password ? '、密碼' : ''}）</button></div>
+    ${G.password ? `<div class="small" style="text-align:center">密碼：<b>${esc(G.password)}</b></div>` : ''}
+    <div class="row"><button id="copy">📋 複製邀請連結</button>${navigator.share ? '<button id="share">📤 分享</button>' : ''}</div>
+    <div class="small" style="text-align:center">朋友點連結就能直接進房，不用自己輸入房號和密碼</div>
     <label for="rn">你的暱稱</label><div class="row"><input id="rn" maxlength="12" value="${esc(r.name)}"><button class="mini" id="rnbtn" style="flex:0 0 auto">改名</button></div>
     <label>座位（${r.seats.length} 人）</label>
     ${r.seats.map((s, i) => {
@@ -419,10 +471,8 @@ function renderLobby() {
   on('addseat', () => r.setSeats([...clone(r.seats), { type: 'open' }]));
   on('delseat', () => { const seats = clone(r.seats); const i = seats.map(s => s.type !== 'human').lastIndexOf(true); if (i > 0) { seats.splice(i, 1); r.setSeats(seats); } });
   if (host) bindWinSettings(cfg, () => r.setSettings(cfg)), ['target', 'minutes'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('change', () => r.setSettings(cfg)); });
-  on('copy', async () => {
-    const text = `一起來玩台灣大富翁！\n網址：${url}?room=${r.code}\n房號：${r.code}${G.password ? '\n密碼：' + G.password : ''}`;
-    try { await navigator.clipboard.writeText(text); toast('已複製，貼給朋友吧！'); } catch { toast('無法自動複製，請手動告訴朋友房號'); }
-  });
+  on('copy', () => shareInvite(r.code, G.password, false));
+  on('share', () => shareInvite(r.code, G.password, true));
   on('rnbtn', async () => { const v = document.getElementById('rn').value.trim(); if (v) { store.set('name', v); await r.rename(v); toast('暱稱已更新'); } });
   on('verupd', () => doUpdate({ code: r.code, password: G.password || (store.get('lastRoom') || {}).password }));
   on('ready', () => r.setReady(!(r.members[r.uid] && r.members[r.uid].ready)));
@@ -1169,7 +1219,8 @@ function menuHTML() {
     <button id="mlow">${scene.lowPower ? '✅' : '⬜'} 省電模式（關閉陰影、降低畫質）</button>
     <button id="mtips">${G.tips ? '✅' : '⬜'} 教學提示</button>
     <button id="maudio">🎵 音樂與音效（音量、選曲）</button>
-    ${G.mode === 'online-game' ? `<div class="small">房號 ${esc(G.room.code)}${G.room.isHost ? '・你是房主，離開時遊戲會暫停，回來後可以繼續' : ''}</div>` : '<div class="small">本機遊戲會自動存檔。</div>'}
+    ${G.mode === 'online-game' ? `<div class="row"><button id="mcopy">📋 複製邀請連結</button>${navigator.share ? '<button id="mshare">📤 分享</button>' : ''}</div>` : ''}
+    ${G.mode === 'online-game' ? `<div class="small">房號 ${esc(G.room.code)}${G.password ? '・密碼 ' + esc(G.password) : ''}${G.room.isHost ? '・你是房主，離開時遊戲會暫停，回來後可以繼續' : ''}</div>` : '<div class="small">本機遊戲會自動存檔。</div>'}
     <div class="small">版本 ${esc(VERSION)}</div>
     <button class="primary" id="mquit">離開遊戲</button><button id="mclose">繼續玩</button>
   </div></div></div>`;
@@ -1240,6 +1291,8 @@ function bindGame(s, me) {
   on('mclose', () => { G.menu = false; renderGame(); });
   on('mclose2', () => { G.menu = false; renderGame(); });
   on('mlow', () => { scene.setLowPower(!scene.lowPower); store.set('lowPower', scene.lowPower); renderGame(); });
+  on('mcopy', () => shareInvite(G.room.code, G.password, false));
+  on('mshare', () => shareInvite(G.room.code, G.password, true));
   on('maudio', () => { G.menu = false; renderGame(); openAudio(); });
   on('mtips', () => { G.tips = !G.tips; store.set('tips', G.tips); renderGame(); });
   on('mquit', () => { G.menu = false; if (G.mode === 'local') showHome(); else { if (G.room) store.del('lastRoom'); showHome(); } });
@@ -1440,3 +1493,6 @@ function openAudio() {
   el.onclick = e => { if (e.target === el) el.remove(); };
   document.body.appendChild(el); draw();
 }
+
+// 關掉或離開網頁時馬上標成離線，電腦立刻接手，其他人也馬上看到（Firebase 斷線時也會自動標記）
+addEventListener('pagehide', () => { const r = G.room; if (r && r.t) { try { r.t.set(`${r.base}/members/${r.uid}/online`, false); } catch { /* 已經斷線 */ } } });

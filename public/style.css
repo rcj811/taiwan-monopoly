@@ -324,3 +324,5 @@ input.vol::-moz-range-track{background:transparent}
 .tabs{position:relative;z-index:35;pointer-events:auto}
 .sheet{z-index:36}
 .modal.confirmtop{z-index:45}
+/* 滑桿不要套用一般輸入框的外框與底色 */
+.card input.vol,input.vol{border:0 !important;box-shadow:none !important;padding:0 !important;height:10px !important;min-height:0 !important;width:calc(100% - 8px);margin:10px 4px}
