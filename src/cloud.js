@@ -27,6 +27,11 @@ async function firebaseCloud() {
       }
       c.user = toUser(a.currentUser);
     },
+    // 桌遊俱樂部交過來的 Google 憑證（不用再跳出登入視窗）
+    async signInWithGoogleToken(idToken) {
+      await auth.signInWithCredential(a, auth.GoogleAuthProvider.credential(idToken));
+      c.user = toUser(a.currentUser);
+    },
     async signOut() { await auth.signOut(a); c.user = null; },
     adminUid: () => get('config/admin'),
     async claimAdmin() { await db.set(r('config/admin'), c.user.uid); },
@@ -71,6 +76,12 @@ function localCloud() {
     async signIn() {
       const n = sessionStorage.getItem('tm_bc_uid') || ('u' + Math.random().toString(36).slice(2, 8));
       c.user = { uid: 'g_' + n, name: '測試玩家 ' + n.slice(-3), email: n + '@example.com', photo: '' };
+      sessionStorage.setItem('tm_fakeuser', JSON.stringify(c.user));
+    },
+    async signInWithGoogleToken(t) {
+      if (!String(t).startsWith('fake:')) throw Object.assign(new Error('測試模式只接受假憑證'), { code: 'auth/invalid-credential' });
+      const u = JSON.parse(decodeURIComponent(escape(atob(t.slice(5)))));
+      c.user = { uid: 'g_' + u.uid, name: u.name, email: u.email, photo: u.photo || '' };
       sessionStorage.setItem('tm_fakeuser', JSON.stringify(c.user));
     },
     async signOut() { sessionStorage.removeItem('tm_fakeuser'); c.user = null; },

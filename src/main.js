@@ -12,6 +12,7 @@ import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, M
 import * as MKT from './market.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
 import { initCloud } from './cloud.js';
+import { takeClubData, CLUB_URL, clubRelinkUrl } from './club.js';
 import { sfx, unlock, setMusic, setSfx, audioPrefs, setMusicVolume, setSfxVolume, setTrack, setMood, previewTrack, currentTrack, TRACKS } from './audio.js';
 import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
@@ -99,14 +100,24 @@ function boot() {
   Room.version = VERSION;
   let rejoin = null; try { rejoin = JSON.parse(sessionStorage.getItem('tm_rejoin') || 'null'); sessionStorage.removeItem('tm_rejoin'); } catch { /* 無法存取 */ }
   $ui.innerHTML = '<div class="screen"><div class="card stack"><div class="title">台灣大富翁</div><div class="sub">連線中…</div></div></div>';
-  initCloud(params.get('net') === 'local').then(c => {
+  initCloud(params.get('net') === 'local').then(async c => {
     G.cloud = c;
+    await useClub(c);
     if (c.user) recordLoginOnce();
     route(rejoin);
   }).catch(e => {
     console.error(e);
     $ui.innerHTML = `<div class="screen"><div class="card stack"><div class="title">台灣大富翁</div><div class="err">無法連線到伺服器，請確認網路後重新整理。</div><button class="primary" onclick="location.reload()">重新整理</button></div></div>`;
   });
+}
+// 從桌遊俱樂部進來：帶入暱稱，並用大廳交過來的 Google 憑證自動登入
+async function useClub(c) {
+  const club = takeClubData(); if (!club) return;
+  if (club.n) store.set('name', String(club.n).slice(0, 12));
+  if (club.t && (!c.user || (club.u && c.user.email !== club.u))) {
+    try { await c.signInWithGoogleToken(club.t); G.clubOk = true; }
+    catch (e) { console.warn('桌遊俱樂部自動登入失敗', e); G.clubErr = '從桌遊俱樂部自動登入沒有成功（' + (e.code || e.message || e) + '），請按下面的 Google 登入。'; }
+  }
 }
 function route(rejoin) {
   if (location.hash === '#admin') { showAdmin(); return; }
@@ -128,9 +139,12 @@ function showLogin(rejoin) {
     <p style="margin:4px 0">請先用 Google 帳號登入再開始玩。登入只用來記錄你玩過幾局和你的留言，不會公開你的 Email。</p>
     <button class="primary gbtn" id="glogin"><span class="g">G</span> 使用 Google 帳號登入</button>
     ${inApp ? '<div class="err">你現在是在 LINE／Facebook 等 App 裡面開啟，Google 不允許在這裡登入。請點右上角選單，選「用預設瀏覽器開啟」（Chrome 或 Safari）再登入。</div>' : ''}
+    ${G.clubErr ? `<div class="err">${esc(G.clubErr)}</div>` : ''}
+    <button class="ghost" id="clubin">🎲 從桌遊俱樂部登入（所有遊戲一次登入）</button>
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
   </div></div>`;
+  on('clubin', () => { location.href = clubRelinkUrl('monopoly'); });
   on('glogin', async () => {
     const b = document.getElementById('glogin'); b.disabled = true;
     try {
@@ -173,6 +187,7 @@ function showHome() {
     <div class="row"><button id="create">建立房間</button><button id="join">加入房間</button></div>
     ${last ? `<button class="ghost" id="rejoin" style="visibility:hidden">回到上次的房間 ${esc(last.code)}</button>` : ''}
     <div class="row"><button class="ghost" id="haudio">🎵 音樂與音效</button><button class="ghost" id="fb">💬 留言評分・建議</button></div>
+    <button class="ghost" id="club">🎲 回桌遊俱樂部（更多遊戲）</button>
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
     <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。每月被動收入最先達到自己薪水好幾倍（財富自由）的人獲勝！</div>
@@ -183,6 +198,7 @@ function showHome() {
   on('join', () => { if (nm()) showJoin(''); });
   on('resume', () => { const s = store.get('localSave', null); if (s) startLocal(s); });
   on('fb', () => openFeedback());
+  on('club', () => { location.href = CLUB_URL; });
   on('haudio', () => openAudio());
   on('logout', async () => { if (!confirm('確定要登出嗎？')) return; await G.cloud.signOut(); try { sessionStorage.removeItem('tm_login_rec'); } catch { /* 無法存取 */ } G.transport = null; showLogin(); });
   on('admin', () => { location.hash = '#admin'; });
