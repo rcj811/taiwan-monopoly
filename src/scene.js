@@ -428,6 +428,8 @@ export class Scene3D {
     });
 
     this.resize(); window.addEventListener('resize', () => this.resize());
+    // 畫面容器尺寸一變就調整（Safari 有時樣式還沒套用就先建立畫面，只靠視窗 resize 會卡在 150 像素高）
+    if (window.ResizeObserver) { let k0 = ''; new ResizeObserver(() => { const k = this.container.clientWidth + 'x' + this.container.clientHeight; if (k !== k0) { k0 = k; this.resize(); } }).observe(this.container); }
     let last = performance.now();
     const loop = now => {
       const dt = Math.min(0.25, (now - last) / 1000); last = now; // 用真實時間，慢的手機動畫也會準時結束
