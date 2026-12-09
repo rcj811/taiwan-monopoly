@@ -253,5 +253,6 @@ export class Room {
   isOnline(uid) { const m = this.members[uid]; return !!(m && m.online); }
   async close() { await this.t.remove(this.base); await this.t.remove(`lobby/${this.code}`); }
 }
-export const ABANDON_MS = 30 * 60000, OVER_MS = 5 * 60000;
+// 房間裡所有玩家都斷線超過 10 分鐘（沒有人回報心跳）就關閉；遊戲結束的房間 5 分鐘後關閉
+export const ABANDON_MS = 10 * 60000, OVER_MS = 5 * 60000;
 const toArr = v => (Array.isArray(v) ? v : v ? Object.keys(v).sort((a, b) => a - b).map(k => v[k]) : []);

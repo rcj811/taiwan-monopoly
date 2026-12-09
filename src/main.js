@@ -175,6 +175,8 @@ function showHome() {
   G.mode = null; G.state = null; G.shown = null;
   const name = defaultName();
   const last = store.get('lastRoom', null);
+  // 本機遊戲離開超過 10 分鐘就不再保留「繼續上次的遊戲」
+  if (store.get('localSave', null) && Date.now() - store.get('localSaveAt', 0) > LEAVE_MS) { store.del('localSave'); store.del('localSaveAt'); }
   const hasSave = !!store.get('localSave', null);
   const u = G.cloud.user;
   $ui.innerHTML = `<div class="screen"><div class="card stack">
@@ -217,6 +219,7 @@ function on(id, fn) { const el = document.getElementById(id); if (el) el.onclick
 
 // ======================= 設定 =======================
 const TARGETS = [4000000, 5000000, 6000000, 8000000];
+const LEAVE_MS = 10 * 60000;   // 離開超過 10 分鐘：本機存檔與連線房間都不再保留
 const SETUP_DEFAULT = { count: 4, winMode: 'freedom', target: 5000000, minutes: 60, freeMult: 1, lapMonths: 3 };
 const MULTS = [1, 2, 3, 4, 5];
 // 模擬（4 個普通電腦）得到的大約回合數：[一圈一個月, 一圈一季]
@@ -492,7 +495,7 @@ function doApply(seat, action) {
   const err = applyAction(ns, seat, action, Date.now());
   if (err) { if (G.mySeats.has(seat) && !ns.players[seat].ai) toast(err); return false; }
   const prev = G.state; G.state = ns; tradeAck(prev, ns);
-  if (G.mode === 'local') store.set('localSave', ns.phase === 'over' ? null : ns);
+  if (G.mode === 'local') { store.set('localSave', ns.phase === 'over' ? null : ns); store.set('localSaveAt', Date.now()); }
   if (G.mode === 'online-game') G.room.writeState(ns);
   enqueue(ns);
   return true;

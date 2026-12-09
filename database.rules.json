@@ -4,7 +4,7 @@
       ".read": "auth != null",
       "$code": {
         ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('h').val() === auth.uid || (!newData.exists() && (data.child('t').val() < now - 1800000 || (data.child('over').val() === true && data.child('t').val() < now - 300000))))",
+        ".write": "auth != null && (!data.exists() || data.child('h').val() === auth.uid || (!newData.exists() && (data.child('t').val() < now - 600000 || (data.child('over').val() === true && data.child('t').val() < now - 300000))))",
         ".validate": "!newData.exists() || newData.child('h').val() === data.child('h').val() || (!data.exists() && newData.child('h').val() === auth.uid)",
         "t": {
           ".write": "auth != null && data.parent().exists()",
@@ -14,7 +14,7 @@
     },
     "rooms": {
       "$code": {
-        ".write": "auth != null && !newData.exists() && (!root.child('lobby').child($code).exists() || root.child('lobby').child($code).child('t').val() < now - 1800000 || (root.child('lobby').child($code).child('over').val() === true && root.child('lobby').child($code).child('t').val() < now - 300000))",
+        ".write": "auth != null && !newData.exists() && (!root.child('lobby').child($code).exists() || root.child('lobby').child($code).child('t').val() < now - 600000 || (root.child('lobby').child($code).child('over').val() === true && root.child('lobby').child($code).child('t').val() < now - 300000))",
         "$key": {
           ".read": "auth != null",
           ".write": "auth != null && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid) || data.child('meta/hostUid').val() === auth.uid)",
