@@ -178,7 +178,7 @@ function showHome() {
   const hasSave = !!store.get('localSave', null);
   const u = G.cloud.user;
   $ui.innerHTML = `<div class="screen"><div class="card stack">
-    <div class="userbar">${u.photo ? `<img src="${esc(u.photo)}" alt="" referrerpolicy="no-referrer">` : '<span class="av">👤</span>'}<span class="un">${esc(u.name)}</span><button class="ghost sm" id="admin" style="display:none">🛠 後台</button><button class="ghost sm" id="logout">登出</button></div>
+    <div class="userbar">${u.photo ? `<img src="${esc(u.photo)}" alt="${esc(u.name)}" title="${esc(u.name)}" referrerpolicy="no-referrer">` : `<span class="av" title="${esc(u.name)}">👤</span>`}<span class="un"></span><button class="ghost sm" id="admin" style="display:none">🛠 後台</button><button class="ghost sm" id="logout">登出</button></div>
     <div class="title">台灣大富翁</div>
     <div class="sub">現金流 × 買地收租・學會看懂資產負債表</div>
     <div><label for="nm">你的暱稱（可以自己改）</label><input id="nm" maxlength="12" value="${esc(name)}"></div>
