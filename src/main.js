@@ -12,7 +12,7 @@ import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, M
 import * as MKT from './market.js';
 import { Room, firebaseTransport, broadcastTransport } from './net.js';
 import { initCloud } from './cloud.js';
-import { takeClubData, CLUB_URL, clubRelinkUrl } from './club.js';
+import { takeClubData, CLUB_URL } from './club.js';
 import { sfx, unlock, setMusic, setSfx, audioPrefs, setMusicVolume, setSfxVolume, setTrack, setMood, previewTrack, currentTrack, TRACKS } from './audio.js';
 import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
@@ -187,11 +187,9 @@ function showLogin(rejoin) {
     <button class="primary gbtn" id="glogin"><span class="g">G</span> 使用 Google 帳號登入</button>
     ${inApp ? '<div class="err">你現在是在 LINE／Facebook 等 App 裡面開啟，Google 不允許在這裡登入。請點右上角選單，選「用預設瀏覽器開啟」（Chrome 或 Safari）再登入。</div>' : ''}
     ${G.clubErr ? `<div class="err">${esc(G.clubErr)}</div>` : ''}
-    <button class="ghost" id="clubin">🎲 從桌遊俱樂部登入（所有遊戲一次登入）</button>
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
   </div></div>`;
-  on('clubin', () => { location.href = clubRelinkUrl('monopoly'); });
   on('glogin', async () => {
     const b = document.getElementById('glogin'); b.disabled = true;
     try {
