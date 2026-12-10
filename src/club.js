@@ -1,4 +1,4 @@
-// 從「桌遊俱樂部」進來時，網址 # 後面帶著登入資料（Google 憑證、暱稱）
+// 從「桌遊俱樂部」進來時，網址 # 後面只帶暱稱（不帶任何登入憑證）
 // 讀完馬上從網址拿掉，不會留在瀏覽紀錄或被分享出去
 export const CLUB_URL = 'https://rcj-boardgame-club.web.app/';
 export function takeClubData() {

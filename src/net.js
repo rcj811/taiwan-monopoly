@@ -58,7 +58,9 @@ export function memoryTransport(hub, uid) {
     for (let i = 0; i < ks.length - 1; i++) { if (o[ks[i]] == null || typeof o[ks[i]] !== 'object') o[ks[i]] = {}; o = o[ks[i]]; }
     if (v == null) delete o[ks.at(-1)]; else o[ks.at(-1)] = clone(v);
   };
-  const fire = () => setTimeout(() => {
+  // 測試用：網址加 &sync=1 時，寫入當下立刻通知（跟真的 Firebase 一樣），用來抓「事件順序」的問題
+  const SYNC = typeof location !== 'undefined' && /[?&]sync=1\b/.test(location.search);
+  const fire = () => (SYNC ? f => f() : f => setTimeout(f, 0))(() => {
     for (const l of [...hub.listeners]) {
       const v = getAt(l.p);
       if (l.kind === 'value') { const j = JSON.stringify(v ?? null); if (j !== l.last) { l.last = j; l.cb(clone(v)); } }
@@ -66,7 +68,7 @@ export function memoryTransport(hub, uid) {
         for (const k of Object.keys(v || {})) if (!l.seen.has(k)) { l.seen.add(k); l.cb(k, clone(v[k])); }
       }
     }
-  }, 0);
+  });
   const listen = l => { hub.listeners.push(l); fire(); return () => { hub.listeners = hub.listeners.filter(x => x !== l); }; };
   return {
     uid,

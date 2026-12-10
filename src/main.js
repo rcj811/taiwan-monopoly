@@ -140,10 +140,7 @@ function boot() {
 async function useClub(c) {
   const club = takeClubData(); if (!club) return;
   if (club.n) store.set('name', String(club.n).slice(0, 12));
-  if (club.t && (!c.user || (club.u && c.user.email !== club.u))) {
-    try { await c.signInWithGoogleToken(club.t); G.clubOk = true; }
-    catch (e) { console.warn('桌遊俱樂部自動登入失敗', e); G.clubErr = '從桌遊俱樂部自動登入沒有成功（' + (e.code || e.message || e) + '），請按下面的 Google 登入。'; }
-  }
+  // 安全：不接受網址帶來的登入憑證（別人可以做一個連結，讓你被登入成他的帳號）；只讀暱稱
 }
 function route(rejoin) {
   if (location.hash === '#admin') { showAdmin(); return; }
@@ -393,7 +390,7 @@ async function transport() {
 function enterRoom(room) {
   G.room = room; G.mode = 'online';
   let prevOnline = {};
-  room.onChange(what => {
+  const onCh = what => {
     if (!G.room) return;
     if (what === 'members') {
       for (const [uid, m] of Object.entries(room.members)) {
@@ -414,8 +411,11 @@ function enterRoom(room) {
       if (G.mode === 'online-game') { G.mode = 'online'; G.state = null; G.shown = null; }
       renderLobby();
     }
-  });
+  };
+  room.onChange(onCh);
   renderLobby();
+  // 進房時資料可能已經先到了（在開始監聽之前），主動處理一次，免得卡在等待畫面
+  if (room.meta) onCh('meta');
 }
 function renderConn() {
   let el = document.getElementById('connbar');
@@ -482,7 +482,9 @@ function renderLobby() {
     let ai = 0;
     const players = r.seats.map(s => s.type === 'human' ? { name: s.name, uid: s.uid } : { name: '電腦' + (++ai), ai: s.type === 'ai' ? s.level : 'normal' });
     const st = createGame({ freeMult: 1, lapMonths: 1, ...r.meta.settings, liveMarket: true }, players, Date.now() & 0x7fffffff, Date.now());   // 舊房間沒設定倍數就用 2 倍
-    await r.writeState(st); await r.setStatus('playing');
+    const b = document.getElementById('start'); if (b) { b.disabled = true; b.textContent = '開始中…'; }
+    try { await r.writeState(st); await r.setStatus('playing'); }
+    catch (e) { console.error(e); toast('開始失敗：' + (e.code || e.message || e) + '，請再按一次'); renderLobby(); }
   });
 }
 
