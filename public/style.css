@@ -326,3 +326,6 @@ input.vol::-moz-range-track{background:transparent}
 .modal.confirmtop{z-index:45}
 /* 滑桿不要套用一般輸入框的外框與底色 */
 .card input.vol,input.vol{border:0 !important;box-shadow:none !important;padding:0 !important;height:10px !important;min-height:0 !important;width:calc(100% - 8px);margin:10px 4px}
+
+.userbar .nickav{color:#fff;font-weight:900;font-size:14px;line-height:1;text-shadow:0 1px 1px rgba(0,0,0,.3)}
+.userbar .nickav.two{font-size:11px;letter-spacing:-.5px}

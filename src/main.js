@@ -16,6 +16,7 @@ import { takeClubData, CLUB_URL, clubRelinkUrl } from './club.js';
 import { sfx, unlock, setMusic, setSfx, audioPrefs, setMusicVolume, setSfxVolume, setTrack, setMood, previewTrack, currentTrack, TRACKS } from './audio.js';
 import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
+import { nickAvatar } from './avatar.js';
 document.addEventListener('pointerdown', () => unlock(), { capture: true });
 document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, { capture: true });
 const PROF_ICON = { eng: '👷', nurse: '👩‍⚕️', teacher: '👨‍🏫', sales: '💼', manager: '🏪', driver: '🚕', doctor: '🩺', civil: '🏛️', delivery: '🛵', chef: '👨‍🍳' };
@@ -226,7 +227,7 @@ function showHome() {
   const hasSave = !!store.get('localSave', null);
   const u = G.cloud.user;
   $ui.innerHTML = `<div class="screen"><div class="card stack">
-    <div class="userbar">${u.photo ? `<img src="${esc(u.photo)}" alt="${esc(u.name)}" title="${esc(u.name)}" referrerpolicy="no-referrer">` : `<span class="av" title="${esc(u.name)}">👤</span>`}<span class="un"></span><button class="ghost sm" id="admin" style="display:none">🛠 後台</button><button class="ghost sm" id="logout">登出</button></div>
+    <div class="userbar"><span class="av nickav" id="myav"></span><span class="un"></span><button class="ghost sm" id="admin" style="display:none">🛠 後台</button><button class="ghost sm" id="logout">登出</button></div>
     <div class="title">台灣大富翁</div>
     <div class="sub">現金流 × 買地收租・學會看懂資產負債表</div>
     <div><label for="nm">你的暱稱（可以自己改）</label><input id="nm" maxlength="12" value="${esc(name)}"></div>
@@ -240,6 +241,8 @@ function showHome() {
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
     <div class="small">玩法：照大富翁規則買地、蓋房、收過路費，再加上真實生活的薪水、支出和投資。每月被動收入最先達到自己薪水好幾倍（財富自由）的人獲勝！</div>
   </div></div>`;
+  const paintAv = () => { const el = document.getElementById('myav'), n = document.getElementById('nm').value.trim() || name, av = nickAvatar(n); el.textContent = av.text; el.style.background = av.color; el.title = n; el.classList.toggle('two', [...av.text].length > 1); };
+  paintAv(); document.getElementById('nm').addEventListener('input', paintAv);
   const nm = () => { const v = document.getElementById('nm').value.trim(); if (!v) { document.getElementById('err').textContent = '請先輸入暱稱'; return null; } store.set('name', v); return v; };
   on('local', () => { if (nm()) showSetup('local'); });
   on('create', () => { if (nm()) showSetup('online'); });
