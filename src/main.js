@@ -17,6 +17,7 @@ import { sfx, unlock, setMusic, setSfx, audioPrefs, setMusicVolume, setSfxVolume
 import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
 import { nickAvatar } from './avatar.js';
+import { joinClub } from './club-join.js';
 document.addEventListener('pointerdown', () => unlock(), { capture: true });
 document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, { capture: true });
 const PROF_ICON = { eng: '👷', nurse: '👩‍⚕️', teacher: '👨‍🏫', sales: '💼', manager: '🏪', driver: '🚕', doctor: '🩺', civil: '🏛️', delivery: '🛵', chef: '👨‍🍳' };
@@ -1499,3 +1500,6 @@ function openAudio() {
 
 // 關掉或離開網頁時馬上標成離線，電腦立刻接手，其他人也馬上看到（Firebase 斷線時也會自動標記）
 addEventListener('pagehide', () => { const r = G.room; if (r && r.t) { try { r.t.set(`${r.base}/members/${r.uid}/online`, false); } catch { /* 已經斷線 */ } } });
+
+// 桌遊俱樂部：大富翁自己的同時在線上限、打開紀錄（含裝置螢幕）、程式錯誤回報（桌遊俱樂部後台看得到）
+joinClub(VERSION);

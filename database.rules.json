@@ -61,6 +61,10 @@
       "admin": {
         ".write": "auth != null && !data.exists() && auth.token.firebase.sign_in_provider === 'google.com'",
         ".validate": "newData.val() === auth.uid"
+      },
+      "maxOnline": {
+        ".write": "auth != null && root.child('config/admin').val() === auth.uid",
+        ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000"
       }
     },
     "users": {
@@ -86,9 +90,43 @@
       ".read": "auth != null && root.child('config/admin').val() === auth.uid",
       "$id": {
         ".write": "(auth != null && root.child('config/admin').val() === auth.uid) || (auth != null && auth.token.firebase.sign_in_provider === 'google.com' && !data.exists())",
-        ".validate": "!newData.exists() || (newData.child('uid').val() === auth.uid && newData.child('rating').isNumber() && newData.child('rating').val() >= 1 && newData.child('rating').val() <= 5 && newData.child('text').isString() && newData.child('text').val().length <= 1000)"
+        ".validate": "!newData.exists() || root.child('config/admin').val() === auth.uid || (newData.child('uid').val() === auth.uid && (!newData.child('rating').exists() || (newData.child('rating').isNumber() && newData.child('rating').val() >= 1 && newData.child('rating').val() <= 5)) && newData.child('text').isString() && newData.child('text').val().length <= 1000 && (!newData.child('g').exists() || (newData.child('g').isString() && newData.child('g').val().length <= 20)))"
       },
-      ".write": "auth != null && root.child('config/admin').val() === auth.uid"
+      ".write": "auth != null && root.child('config/admin').val() === auth.uid",
+      ".indexOn": [
+        "t"
+      ]
+    },
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        "$conn": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+        }
+      }
+    },
+    "visits": {
+      ".read": "auth != null && root.child('config/admin').val() === auth.uid",
+      ".indexOn": [
+        "t"
+      ],
+      ".write": "auth != null && root.child('config/admin').val() === auth.uid",
+      "$id": {
+        ".write": "auth != null && (data.exists() ? data.child('uid').val() === auth.uid : newData.child('uid').val() === auth.uid)",
+        ".validate": "!newData.exists() || (newData.child('uid').val() === auth.uid && newData.child('g').isString() && newData.child('g').val().length <= 20 && newData.child('t').isNumber())"
+      }
+    },
+    "errors": {
+      ".read": "auth != null && root.child('config/admin').val() === auth.uid",
+      ".indexOn": [
+        "t"
+      ],
+      ".write": "auth != null && root.child('config/admin').val() === auth.uid",
+      "$id": {
+        ".write": "auth != null && !data.exists()",
+        ".validate": "newData.child('uid').val() === auth.uid && newData.child('msg').isString() && newData.child('msg').val().length <= 300 && (!newData.child('stack').exists() || (newData.child('stack').isString() && newData.child('stack').val().length <= 1500)) && newData.child('g').isString() && newData.child('g').val().length <= 20"
+      }
     }
   }
 }

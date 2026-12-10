@@ -26,3 +26,8 @@ npm run build   # 輸出到 dist/
 - `src/net.js` Firebase 房間連線
 - `src/main.js` 畫面與遊戲流程
 - `database.rules.json` 資料庫安全規則
+
+## 加入桌遊俱樂部後台
+- `src/club-join.js`：大富翁自己的同時在線上限（`config/maxOnline`，預設 80）、打開紀錄（含裝置、螢幕大小）、程式錯誤回報，寫在大富翁自己的資料庫
+- `src/club-gate.js`、`src/club-track.js` 和 rcj811/army-chess 的 `portal/` 同名檔案相同，改的時候兩邊一起改
+- 桌遊俱樂部後台（rcj-boardgame-club.web.app/admin/）按「連結大富翁」即可一起看；需在本專案 Authentication → 已授權網域加上 rcj-boardgame-club.web.app
