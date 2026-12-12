@@ -2,6 +2,22 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<script>
+// 只能從桌遊俱樂部大廳進來：網址沒有 #club=（不是從大廳點進來）、這個分頁也沒進來過，就回大廳登入；
+// 登入後大廳會自動帶回這裡（房間邀請的網址也會保留）。管理後台 #admin、本機測試 ?net=local 不檢查。
+(function () {
+  try {
+    var h = location.hash, k = 'club_entry:' + location.pathname;
+    if (h === '#admin' || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]net=local/.test(location.search))) return;
+    if (/(?:^#|&)club=/.test(h)) { sessionStorage.setItem(k, '1'); return; }
+    if (sessionStorage.getItem(k) === '1') return;
+    var keep = h.replace(/^#/, '').split('&').filter(function (x) { return x && x.indexOf('club=') !== 0; }).join('&');
+    var next = location.origin + location.pathname + location.search + (keep ? '#' + keep : '');
+    document.documentElement.style.background = '#0a3424';
+    location.replace('https://rcj-boardgame-club.web.app/?next=' + encodeURIComponent(next));
+  } catch (e) { /* 瀏覽器不讓用分頁暫存：放行 */ }
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>台灣大富翁・現金流</title>
 <meta name="theme-color" content="#2a1d14">
