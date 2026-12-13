@@ -18,6 +18,23 @@
   } catch (e) { /* 瀏覽器不讓用分頁暫存：放行 */ }
 })();
 </script>
+<script>
+// 遊戲畫面能全螢幕就全螢幕：第一次點畫面或按鍵時切換；自己退出後這次就不再強迫（iPhone Safari 不支援會略過）
+(function () {
+  var d = document, el = d.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req || navigator.webdriver) return;
+  var gaveUp = false, wasFull = false;
+  function isFull() { return !!(d.fullscreenElement || d.webkitFullscreenElement); }
+  function go(e) {
+    if (gaveUp || isFull() || matchMedia('(display-mode: fullscreen)').matches) return;
+    if (e && e.type === 'keydown' && (e.key === 'Escape' || e.key === 'F11')) return;
+    try { var p = req.call(el, { navigationUI: 'hide' }); if (p && p.catch) p.catch(function () {}); } catch (x) {}
+  }
+  ['click', 'touchend', 'keydown'].forEach(function (ev) { addEventListener(ev, go, { capture: true, passive: true }); });
+  function changed() { if (isFull()) wasFull = true; else if (wasFull) gaveUp = true; }
+  d.addEventListener('fullscreenchange', changed); d.addEventListener('webkitfullscreenchange', changed);
+})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>台灣大富翁・現金流</title>
 <meta name="theme-color" content="#2a1d14">
