@@ -540,6 +540,12 @@ function recordGameEnd(s) {
   const won = [...G.mySeats].includes(s.winner);
   const w = s.players[s.winner] || {};
   G.cloud.gameEnd(r.id, { rounds: s.round, won, winner: w.name || '', reason: s.winReason || '', months: s.month || 0 }).catch(e => console.warn('gameEnd', e));
+  offerClubShare({ mode: G.mode === 'online-game' ? 'online' : 'ai', won });
+}
+// 玩完跳出桌遊俱樂部的「邀朋友一起來玩」分享卡（從大廳網站載入，各遊戲共用同一個）
+function offerClubShare(info) {
+  const url = 'https://rcj-boardgame-club.web.app/club-share.js';
+  import(url).then(m => m.offerShare('monopoly', info, 2600)).catch(e => console.warn('share', e));
 }
 const CARD_SECONDS = 10, DECIDE_SECONDS = 30, ROLL_SECONDS = 5, AUTO_END_MS = 2200;
 const isHostLike = () => G.mode === 'local' || (G.mode === 'online-game' && G.room && G.room.isHost);
