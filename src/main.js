@@ -20,6 +20,7 @@ import { playEffects, moods, chipEmote } from './fx.js';
 import { PROFESSIONS, FATES, BAIL, MORTGAGE_RATE, UNMORTGAGE_RATE, START_CASH, PASSIVE_GOAL, STATION_TILES, UTILITY_TILES } from './data.js';
 import { nickAvatar } from './avatar.js';
 import { joinClub } from './club-join.js';
+import { yourTurn } from './your-turn.js';
 document.addEventListener('pointerdown', () => unlock(), { capture: true });
 document.addEventListener('click', e => { if (e.target.closest('button')) sfx.click(); }, { capture: true });
 const PROF_ICON = { eng: '👷', nurse: '👩‍⚕️', teacher: '👨‍🏫', sales: '💼', manager: '🏪', driver: '🚕', doctor: '🩺', civil: '🏛️', delivery: '🛵', chef: '👨‍🍳' };
@@ -635,6 +636,11 @@ async function present(s, instant) {
   const phaseKey = `${s.gameId}|${s.round}|${s.cur}|${s.phase}|${s.players[s.cur] ? s.players[s.cur].pos : ''}|${pk}`;
   if (G.phaseKey !== phaseKey) { G.phaseKey = phaseKey; G.phaseSince = Date.now(); }
   G.shown = s; G.modalHidden = false; G.hold = false;
+  // 輪到你擲骰：畫面中間大大的提醒（同一個人的同一輪只跳一次；同一台多人玩時寫出是誰）
+  if ((s.phase === 'roll' || s.phase === 'role') && G.mySeats.has(s.cur) && s.players[s.cur] && !s.players[s.cur].ai && !s.players[s.cur].out) {
+    const k = `tm:${s.gameId}:${s.phase}:${s.round}:${s.cur}`, who = s.players[s.cur].name, ph = s.phase;
+    setTimeout(() => { const t = G.shown; if (t && t.phase === ph && t.cur === s.cur && t.gameId === s.gameId) yourTurn({ title: '該你了！', sub: (G.mySeats.size > 1 ? `輪到 ${who}・` : '') + (ph === 'role' ? '按「抽職業」' : s.players[s.cur].jail ? '在監獄裡：擲骰或付保釋金' : '按「擲骰子」出發'), color: '#e0a21e', key: k }); }, Math.min(1500, (G.fxWait || 0)) + 300);
+  }
   if (s.phase === 'over') recordGameEnd(s); else recordGameProgress(s);
   if (s.phase === 'over' && G.mode === 'online-game' && G.room && !G.room.endHandled) {
     G.room.endHandled = true; store.del('lastRoom');
