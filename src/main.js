@@ -1,5 +1,7 @@
 // 主程式：畫面切換、遊戲進行、玩家介面、連線
 import { Scene3D } from './scene.js';
+import { inAppName, escapeLine, showOpenOutside, LOGIN_MSG } from './inapp.js';
+escapeLine();
 import {
   createGame, applyAction, fmt, wan, balanceSheet, loanCapacity, cashflow, passiveIncome, totalExpenses,
   netWorth, cityToll, cityRent, buildCost, ownsRegion, STOCK_BY_ID, PLAYER_COLORS, ANYTIME,
@@ -175,7 +177,7 @@ function recordLoginOnce() {
   try { if (sessionStorage.getItem('tm_login_rec') === G.cloud.user.uid) return; sessionStorage.setItem('tm_login_rec', G.cloud.user.uid); } catch { /* 無法存取 */ }
   G.cloud.recordLogin(store.get('name', '')).catch(e => console.warn('recordLogin', e));
 }
-const inApp = /Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
+const inApp = !!inAppName();
 // ======================= 登入 =======================
 function showLogin(rejoin) {
   $ui.innerHTML = `<div class="screen"><div class="card stack">
@@ -183,11 +185,12 @@ function showLogin(rejoin) {
     <div class="sub">現金流 × 買地收租・學會看懂資產負債表</div>
     <p style="margin:4px 0">請先用 Google 帳號登入再開始玩。登入只用來記錄你玩過幾局和你的留言，不會公開你的 Email。</p>
     <button class="primary gbtn" id="glogin"><span class="g">G</span> 使用 Google 帳號登入</button>
-    ${inApp ? '<div class="err">你現在是在 LINE／Facebook 等 App 裡面開啟，Google 不允許在這裡登入。請點右上角選單，選「用預設瀏覽器開啟」（Chrome 或 Safari）再登入。</div>' : ''}
+    ${inApp ? '<div class="err">你現在是在「${esc(inAppName())}」App 裡面開啟，Google 不允許在這裡登入。請改用 Safari／Chrome 開啟。</div>' : ''}
     ${G.clubErr ? `<div class="err">${esc(G.clubErr)}</div>` : ''}
     <div class="err" id="err"></div>
     <div class="small" style="text-align:center">版本 ${esc(VERSION)}</div>
   </div></div>`;
+  if (inApp) setTimeout(showOpenOutside, 300);
   on('glogin', async () => {
     const b = document.getElementById('glogin'); b.disabled = true;
     try {
@@ -197,7 +200,7 @@ function showLogin(rejoin) {
       recordLoginOnce(); route(rejoin);
     } catch (e) {
       console.error(e); b.disabled = false;
-      const m = { 'auth/popup-closed-by-user': '登入視窗被關掉了，請再試一次', 'auth/network-request-failed': '網路連線失敗，請再試一次', 'auth/operation-not-allowed': '伺服器還沒開啟 Google 登入，請通知管理員', 'auth/unauthorized-domain': '這個網址還沒被允許登入，請通知管理員' }[e.code];
+      const m = { ...LOGIN_MSG, 'auth/popup-closed-by-user': '登入視窗被關掉了，請再試一次', 'auth/network-request-failed': '網路連線失敗，請再試一次', 'auth/operation-not-allowed': '伺服器還沒開啟 Google 登入，請通知管理員', 'auth/unauthorized-domain': '這個網址還沒被允許登入，請通知管理員' }[e.code];
       document.getElementById('err').textContent = m || ('登入失敗：' + (e.code || e.message || e));
     }
   });

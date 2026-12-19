@@ -5,6 +5,7 @@
 //   games/{id}          每一局的紀錄：誰、單機或連線、幾個真人／電腦、開始與結束時間、輪數、是否獲勝
 //   feedback/{id}       留言評分（只有管理員看得到）
 import { getFirebase } from './net.js';
+import { blockInApp, popupFailed, IN_APP_ERROR } from './inapp.js';
 
 const now = () => Date.now();
 
@@ -19,11 +20,11 @@ async function firebaseCloud() {
   const c = {
     user: toUser(a.currentUser),
     async signIn() {
+      if (blockInApp()) throw IN_APP_ERROR();
       const p = new auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
       try { await auth.signInWithPopup(a, p); }
       catch (e) {
-        if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) { await auth.signInWithRedirect(a, p); return; }
-        throw e;
+        throw popupFailed(e);
       }
       c.user = toUser(a.currentUser);
     },
