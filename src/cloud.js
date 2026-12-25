@@ -19,9 +19,10 @@ async function firebaseCloud() {
   await new Promise(res => { const off = auth.onAuthStateChanged(a, () => { off(); res(); }); });
   const c = {
     user: toUser(a.currentUser),
-    async signIn() {
+    async signIn(hint) {
       if (blockInApp()) throw IN_APP_ERROR();
-      const p = new auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+      // hint：大廳登入的 Email，直接帶入同一個帳號（通常不用再選）
+      const p = new auth.GoogleAuthProvider(); p.setCustomParameters(hint ? { login_hint: hint } : { prompt: 'select_account' });
       try { await auth.signInWithPopup(a, p); }
       catch (e) {
         throw popupFailed(e);

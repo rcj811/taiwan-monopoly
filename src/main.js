@@ -12,7 +12,7 @@ import { SECTORS, FREQ } from './stocks.js';
 import { GLOBAL_BY_ID, HAND_MAX } from './data.js';
 import { BOARD, REGIONS, REGION_TILES, STOCKS, LOT, CITY_LOAN_DOWN, LOAN_RATE, MAX_LEVEL, MORT_LOAN_RATE, BIZ_LOAN_RATE, RENT_YIELD, CREDIT_MULT, DSR_MAX } from './data.js';
 import * as MKT from './market.js';
-import { Room, firebaseTransport, broadcastTransport } from './net.js';
+import { Room, firebaseTransport, broadcastTransport, ON_CLUB, clubEmail } from './net.js';
 import { initCloud } from './cloud.js';
 import { takeClubData, CLUB_URL } from './club.js';
 import { sfx, unlock, setMusic, setSfx, audioPrefs, setMusicVolume, setSfxVolume, setTrack, setMood, previewTrack, currentTrack, TRACKS } from './audio.js';
@@ -181,11 +181,15 @@ function recordLoginOnce() {
 const inApp = !!inAppName();
 // ======================= 登入 =======================
 function showLogin(rejoin) {
+  // 在桌遊俱樂部網站：大廳已經登入的話，按鈕直接用同一個帳號（大廳通常已經幫忙登入好，不會看到這頁）
+  if (ON_CLUB && G.clubEmail === undefined) { G.clubEmail = ''; clubEmail().then(e => { G.clubEmail = e; if (e && document.getElementById('glogin')) showLogin(rejoin); }); }
+  const hint = G.clubEmail || '';
   $ui.innerHTML = `<div class="screen"><div class="card stack">
     <div class="title">台灣大富翁</div>
     <div class="sub">現金流 × 買地收租・學會看懂資產負債表</div>
     <p style="margin:4px 0">請先用 Google 帳號登入再開始玩。登入只用來記錄你玩過幾局和你的留言，不會公開你的 Email。</p>
-    <button class="primary gbtn" id="glogin"><span class="g">G</span> 使用 Google 帳號登入</button>
+    <button class="primary gbtn" id="glogin"><span class="g">G</span> ${hint ? '用大廳的帳號繼續' : '使用 Google 帳號登入'}</button>
+    ${hint ? `<div class="small" style="text-align:center">${esc(hint)}</div>` : ''}
     ${inApp ? '<div class="err">你現在是在「${esc(inAppName())}」App 裡面開啟，Google 不允許在這裡登入。請改用 Safari／Chrome 開啟。</div>' : ''}
     ${G.clubErr ? `<div class="err">${esc(G.clubErr)}</div>` : ''}
     <div class="err" id="err"></div>
@@ -195,7 +199,7 @@ function showLogin(rejoin) {
   on('glogin', async () => {
     const b = document.getElementById('glogin'); b.disabled = true;
     try {
-      await G.cloud.signIn();
+      await G.cloud.signIn(hint);
       if (!G.cloud.user) return; // 改用整頁跳轉登入，回來後會自動進入
       if (!store.get('name', '')) store.set('name', G.cloud.user.name.slice(0, 12));
       recordLoginOnce(); route(rejoin);

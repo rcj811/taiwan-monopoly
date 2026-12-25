@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <script>
+// 大富翁搬到桌遊俱樂部網站底下（/monopoly/），跟大廳共用登入；舊網址自動轉過去（房號、密碼都保留）
+if (/^taiwan-monopoly-7ddd6\.(web\.app|firebaseapp\.com)$/.test(location.hostname)) location.replace('https://rcj-boardgame-club.web.app/monopoly/' + location.search + location.hash);
+</script>
+<script>
 // 只能從桌遊俱樂部大廳進來：網址沒有 #club=（不是從大廳點進來）、這個分頁也沒進來過，就回大廳登入；
 // 登入後大廳會自動帶回這裡（房間邀請的網址也會保留）。管理後台 #admin、本機測試 ?net=local 不檢查。
 (function () {
@@ -14,7 +18,7 @@
     var keep = h.replace(/^#/, '').split('&').filter(function (x) { return x && x.indexOf('club=') !== 0; }).join('&');
     var next = location.origin + location.pathname + location.search + (keep ? '#' + keep : '');
     document.documentElement.style.background = '#0a3424';
-    location.replace('https://rcj-boardgame-club.web.app/?next=' + encodeURIComponent(next));
+    location.replace((/^rcj-boardgame-club\./.test(location.hostname) ? '/' : 'https://rcj-boardgame-club.web.app/') + '?next=' + encodeURIComponent(next));
   } catch (e) { /* 瀏覽器不讓用分頁暫存：放行 */ }
 })();
 </script>

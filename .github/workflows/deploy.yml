@@ -34,7 +34,9 @@ jobs:
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
           node -e "const j=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log('金鑰類型:',j.type,'專案:',j.project_id,'有私鑰:',!!j.private_key,'帳戶結尾:',String(j.client_email||'').split('@')[1])" "$RUNNER_TEMP/sa.json" || { echo '::error::FIREBASE_SERVICE_ACCOUNT 不是有效的 JSON，請重新貼上整個 .json 檔內容'; exit 1; }
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npm i --no-save --silent google-auth-library@9 && node scripts/auth-domain.mjs taiwan-monopoly-7ddd6 rcj-boardgame-club.web.app rcj-boardgame-club.firebaseapp.com || echo '::warning::授權網域步驟沒有完成'
           npx --yes firebase-tools@13 deploy --only hosting,database --project taiwan-monopoly-7ddd6 --non-interactive
+          echo '大富翁現在放在：https://rcj-boardgame-club.web.app/monopoly/（桌遊俱樂部每 20 分鐘自動同步新版）'
           echo "已部署版本：$(cat dist/version.txt)"
       - name: 尚未設定部署金鑰
         env:

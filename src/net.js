@@ -12,6 +12,24 @@ export const FIREBASE_CONFIG = {
   appId: '1:42329049509:web:e097de92a5c9984171004c',
 };
 
+// 放在桌遊俱樂部網站底下（/monopoly/）時：用固定名字 'monopoly'，大廳登入時就會順便幫大富翁登入好（登入狀態共用），不用再登入一次
+export const ON_CLUB = typeof location !== 'undefined' && /^rcj-boardgame-club\.(web\.app|firebaseapp\.com)$/.test(location.hostname);
+// 大廳登入的 Google 帳號 Email（只在桌遊俱樂部網站上讀得到；用來在登入視窗帶入同一個帳號）
+export async function clubEmail() {
+  if (!ON_CLUB) return '';
+  try {
+    const [cfg, { initializeApp, getApps }, auth] = await Promise.all([
+      fetch('/__/firebase/init.json').then(r => (r.ok ? r.json() : null)), import('firebase/app'), import('firebase/auth'),
+    ]);
+    if (!cfg || !cfg.apiKey) return '';
+    const app = getApps().find(x => x.name === '[DEFAULT]') || initializeApp(cfg);
+    const a = auth.getAuth(app);
+    if (a.authStateReady) await a.authStateReady();
+    const u = a.currentUser;
+    return u && !u.isAnonymous ? u.email || '' : '';
+  } catch { return ''; }
+}
+
 // ---------- Firebase 傳輸層 ----------
 let fbPromise = null;
 export function getFirebase() {
@@ -19,7 +37,7 @@ export function getFirebase() {
     const [{ initializeApp }, auth, db] = await Promise.all([
       import('firebase/app'), import('firebase/auth'), import('firebase/database'),
     ]);
-    const app = initializeApp(FIREBASE_CONFIG);
+    const app = ON_CLUB ? initializeApp(FIREBASE_CONFIG, 'monopoly') : initializeApp(FIREBASE_CONFIG);
     return { app, auth, db, a: auth.getAuth(app), d: db.getDatabase(app) };
   })();
   return fbPromise;
